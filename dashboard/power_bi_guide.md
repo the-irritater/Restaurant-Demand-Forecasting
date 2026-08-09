@@ -1,107 +1,92 @@
-# Power BI Dashboard Specification & Implementation Guide
+# Power BI Dashboard Implementation Specification
 
-This guide details the complete design, data model, DAX measures, layout, and visual configurations for building the **AI-Based Restaurant Demand & Operations Analytics Power BI Dashboard**.
+| Metadata | Details |
+| :--- | :--- |
+| **Project Title** | Restaurant Demand Intelligence & Operations Optimization System |
+| **Author** | **Sanman Kadam** |
+| **Document Purpose** | Technical specification for 4-page Power BI executive dashboard suite |
 
 ---
 
-## 1. Data Model & Data Import
+## 1. Data Model and Import
 
-Import the cleaned CSV datasets from `dashboard/power_bi_data_exports/`:
-1. `fact_daily_demand_forecast.csv` (Primary Fact Table)
-2. `fact_orders_cleaned.csv` (Line-item Order Transactions)
-3. `dim_restaurants.csv` (Restaurant Dimension)
-4. `dim_menu_items.csv` (Menu Dimension)
+Import the cleaned CSV data exports from `dashboard/power_bi_data_exports/`:
+1. `fact_demand_forecast.csv` (Primary Demand Fact Table with Predictions)
+2. `fact_orders_cleaned.csv` (Transactional Order Line Items)
+3. `dim_restaurants.csv` (Restaurant Location Dimension)
+4. `dim_menu_items.csv` (Menu Item Dimension)
+5. `dim_recipes.csv` (Recipe to Ingredient Mapping Dimension)
 
-### Star Schema Relationships:
-- `dim_restaurants[restaurant_id]` (1) ───< (N) `fact_daily_demand_forecast[restaurant_id]`
-- `dim_restaurants[restaurant_id]` (1) ───< (N) `fact_orders_cleaned[restaurant_id]`
-- `dim_menu_items[menu_item_name]` (1) ───< (N) `fact_orders_cleaned[menu_item_name]`
+### Star Schema Relationships
+
+- `dim_restaurants[restaurant_id]` (1) ---< (N) `fact_demand_forecast[restaurant_id]`
+- `dim_restaurants[restaurant_id]` (1) ---< (N) `fact_orders_cleaned[restaurant_id]`
+- `dim_menu_items[menu_item_name]` (1) ---< (N) `fact_orders_cleaned[menu_item_name]`
+- `dim_menu_items[menu_item_name]` (1) ---< (N) `dim_recipes[menu_item_name]`
 
 ---
 
 ## 2. Core DAX Measures
 
 ```dax
-// Total Order Revenue
-Total Revenue = SUM(fact_daily_demand_forecast[total_revenue])
+// Total Revenue
+Total Revenue = SUM(fact_demand_forecast[total_revenue])
 
-// Total Demand Quantity
-Total Demand Quantity = SUM(fact_daily_demand_forecast[total_quantity])
+// Total Actual Demand
+Total Demand Quantity = SUM(fact_demand_forecast[total_quantity])
 
-// Total Predicted Demand
-Total Predicted Quantity = SUM(fact_daily_demand_forecast[predicted_quantity])
+// Total Forecasted Demand
+Total Predicted Quantity = SUM(fact_demand_forecast[predicted_quantity])
 
-// Average Order Value (AOV)
+// Average Order Value
 Average Order Value = AVERAGE(fact_orders_cleaned[total_revenue])
 
-// Forecast Error (MAE)
-Forecast MAE = AVERAGEA(ABS(fact_daily_demand_forecast[forecast_error]))
+// Forecast Mean Absolute Error
+Forecast MAE = AVERAGEA(ABS(fact_demand_forecast[forecast_error]))
 
-// Total Required Staff
-Total Recommended Staff = SUM(fact_daily_demand_forecast[recommended_staff])
+// Recommended Staffing Level
+Total Recommended Staff = SUM(fact_demand_forecast[recommended_staff])
 
-// Total Ingredient Demand (kg)
-Total Ingredient Demand KG = SUM(fact_daily_demand_forecast[estimated_ingredient_kg])
+// Estimated Ingredient Weight (kg)
+Total Ingredient Demand KG = SUM(fact_demand_forecast[estimated_ingredient_kg])
 ```
 
 ---
 
-## 3. Power BI 4-Page Dashboard Structure
-
----
+## 3. Dashboard Structure
 
 ### Page 1: Executive Overview
-* **Target Audience**: C-Suite Executives, Regional Operations Managers
-* **KPI Cards (Top Banner)**:
-  * `Total Orders` | `Total Revenue` | `Avg Order Value` | `Peak Demand Meal Type` | `Model R² Score (0.37)`
-* **Visuals**:
-  1. **Line Chart**: Daily Order Volume & Revenue Trend over time (2024–2025).
-  2. **Bar Chart**: Top 10 Performing Restaurants by Total Revenue.
-  3. **Donut Chart**: Revenue Share by Restaurant Type (Fast Food, Fine Dining, Cafe, Casual Dining).
-  4. **Map / Metric Card**: Performance Overview across Cities.
-* **Slicers**: Date Range, Restaurant Type, City.
+- **Target Audience**: C-Suite Executives, Regional Directors
+- **KPI Cards**: Total Orders, Total Revenue, Average Order Value, Peak Meal Shift, Model R² Score.
+- **Visuals**:
+  1. Line Chart: Daily Revenue and Order Demand Trend over time.
+  2. Bar Chart: Top 10 Locations by Total Sales Revenue.
+  3. Donut Chart: Revenue Share by Restaurant Type.
+- **Slicers**: Date Range, Location Type, City.
 
----
+### Page 2: Demand Intelligence
+- **Target Audience**: Operations Analysts, Marketing Managers
+- **Visuals**:
+  1. Clustered Column Chart: Demand Volume by Meal Shift (Breakfast, Lunch, Dinner).
+  2. Heatmap Matrix: Day of Week vs Meal Shift Demand Intensity.
+  3. Bar Chart: Weather Condition Impact on Sales Volume.
+  4. Column Chart: Promotion Active vs No Promotion Sales Lift.
+- **Slicers**: Meal Shift, Weather Condition, Promotion Active, Weekend Flag.
 
-### Page 2: Demand Analysis
-* **Target Audience**: Regional Analysts, Marketing Managers
-* **Visuals**:
-  1. **Clustered Bar Chart**: Average Demand Quantity by Meal Type (Breakfast vs Lunch vs Dinner).
-  2. **Matrix / Heatmap**: Day of Week vs Meal Type Demand Intensity.
-  3. **Bar Chart**: Weather Condition Impact on Order Volumes (Sunny vs Cloudy vs Rainy).
-  4. **Clustered Column Chart**: Promotion Active vs No Promotion Sales Lift.
-* **Slicers**: Meal Type, Weather Condition, Promotion Active (Yes/No), Is Weekend.
+### Page 3: Forecast Performance and Error Analysis
+- **Target Audience**: Data Scientists, Inventory Planners
+- **Visuals**:
+  1. Dual-Axis Line Chart: Actual Demand vs XGBoost Forecasted Demand.
+  2. Scatter Plot: Forecast Error Variance across Locations.
+  3. KPI Cards: MAE, RMSE, MAPE %, Forecast Accuracy %.
+  4. Table Visual: High Variance Outlier Shifts.
+- **Slicers**: Date Range, Restaurant Location, Error Threshold.
 
----
-
-### Page 3: Demand Forecast vs Actuals
-* **Target Audience**: Machine Learning Engineers, Store Managers
-* **Visuals**:
-  1. **Dual-Axis Line Chart**: Actual Demand Quantity vs XGBoost Predicted Demand Quantity over time.
-  2. **Scatter Plot**: Forecast Error Distribution across Restaurants.
-  3. **Card Metrics**: Mean Absolute Error (MAE), RMSE, Forecast Accuracy %.
-  4. **Table Visual**: High Variance Days (Days where forecast error exceeded threshold).
-* **Slicers**: Date Range, Restaurant ID, Forecast Error Threshold.
-
----
-
-### Page 4: Operations & Staffing Intelligence
-* **Target Audience**: Restaurant Store Managers, Kitchen Managers, Shift Leads
-* **Visuals**:
-  1. **Gauge Visual**: Capacity Utilization % vs Seating Capacity.
-  2. **Column Chart**: Recommended Staff Members per Shift / Meal Type.
-  3. **Stacked Bar Chart**: Raw Ingredient Requirement Breakdown (Chicken, Vegetables, Rice, Spices in KG).
-  4. **Alert Table**: Understaffing & Overstock Risk Alert Matrix (High demand slots highlighting staffing gap).
-* **Slicers**: Restaurant ID, Date Picker, Demand Level (`LOW`, `MEDIUM`, `HIGH`).
-
----
-
-## 4. Design Guidelines & Styling
-- **Theme**: Slate Dark / Corporate Navy Theme
-- **Background**: `#1E1E2E`
-- **Card Fill**: `#2A2A3C`
-- **Primary Text**: `#FFFFFF`
-- **Accent Highlight Colors**:
-  - High Demand / Alert: `#FF5555`
-  - Medium Demand / Forecast: `#FFB86C`
-  - Low Demand / Normal: `#50FA7B`
+### Page 4: Operations and Resource Optimization
+- **Target Audience**: Store Managers, Shift Leads, Kitchen Supervisors
+- **Visuals**:
+  1. Gauge Visual: Capacity Utilization % vs Location Seating Capacity.
+  2. Column Chart: Recommended Staff Count per Shift.
+  3. Stacked Bar Chart: Raw Ingredient Procurement Requirements (kg).
+  4. Table Visual: Operational Alert Matrix (Understaffing and Stockout Risk).
+- **Slicers**: Restaurant Location, Target Date, Demand Level Category.

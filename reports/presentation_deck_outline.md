@@ -1,75 +1,73 @@
-# Viva Presentation Deck — 10 Slides
+# Viva Presentation Deck Outline
 
-## Slide 1: Title & Objective
-* **Title**: Restaurant Demand Intelligence & Operations Optimization System
-* **Author**: Sanman Kadam
-* **Problem**: Restaurants suffer from understaffing, food waste, and stockouts due to unpredictable demand.
-* **Objective**: Predict aggregate demand per restaurant/meal shift and convert forecasts into staffing, inventory, and operational action plans.
+| Metadata | Details |
+| :--- | :--- |
+| **Project Title** | Restaurant Demand Intelligence & Operations Optimization System |
+| **Author** | **Sanman Kadam** |
+| **Presentation Format** | 10 Slides for Academic Viva & Professional Interview |
+
+---
+
+## Slide 1: Title and Executive Objective
+- **Title**: Restaurant Demand Intelligence & Operations Optimization System
+- **Presenter**: Sanman Kadam
+- **Core Problem**: Multi-location restaurants suffer from demand unpredictability, leading to overstaffing labor costs, service delays, and perishable food waste.
+- **System Objective**: Forecast aggregate demand volume per location and meal shift, then translate predictions into dynamic staffing schedules and recipe-based ingredient procurement lists.
 
 ---
 
 ## Slide 2: End-to-End System Architecture
-* `Raw CSV` → `Data Validation` → `Python ETL` → `SQLite DB` → `Feature Engineering` → `Naive Baselines` → `XGBoost` → `Walk-Forward Validation` → `SHAP Explainability` → `Staffing Engine` → `Recipe-Based Inventory` → `Streamlit App` → `Power BI Dashboard`
+- Data Flow: Raw CSV → Validation Quality Gates → Python ETL → SQLite Database → Feature Engineering → Naive Baselines → Machine Learning → Walk-Forward Validation → SHAP Interpretability → Operations Engines → Streamlit & Power BI.
 
 ---
 
-## Slide 3: Exploratory Data Analysis & Business Insights
-* Dinner/Lunch drive 75%+ of revenue volume
-* Promotions increase demand (quantified uplift %)
-* Weekend premium identified and measured
-* Weather conditions impact delivery demand patterns
+## Slide 3: Exploratory Data Analysis and Key Insights
+- **Meal Type**: Dinner and Lunch drive the majority of network revenue volume.
+- **Weather Impact**: Rain increases order volume and variance, requiring wider uncertainty margins.
+- **Promotion Uplift**: Promotions produce a measurable increase in order volume, requiring pre-campaign capacity planning.
 
 ---
 
-## Slide 4: SQL Architecture & Business Queries
-* Star Schema: `restaurants`, `menu_items`, `orders`, `daily_demand`
-* 10 analytical queries (restaurant ranking, promotion uplift, weather impact, under/over-performers)
-* 4 production views: `vw_daily_restaurant_summary`, `vw_mealtype_demand`, `vw_staffing_requirements`, `vw_restaurant_performance`
+## Slide 4: Database Architecture and SQL Analytics
+- Relational Schema: `restaurants`, `menu_items`, `orders`, `daily_demand`.
+- 10 analytical SQL queries addressing revenue performance, promotion uplift, weather impact, and location performance classification.
+- 4 production database views supporting reporting and dashboard export pipelines.
 
 ---
 
-## Slide 5: Feature Engineering & Data Leakage Prevention
-* 20 features: Calendar (DayOfWeek, Month, Quarter, Weekend) + Lag (1, 7, 14, 28) + Rolling (7, 14, 28) + Context (Promotion, Weather, Event)
-* `shift(1)` on all lag/rolling computations prevents data leakage
-* Chronological train/test split (not random)
+## Slide 5: Feature Engineering and Leakage Prevention
+- 20 features engineered: Calendar attributes, historical lags (1, 7, 14, 28 days), rolling averages (7, 14, 28 days), and contextual flags.
+- Strict prevention of data leakage through explicit shift transformations (`shift(1)`) on all lag and rolling calculations.
+- Chronological train-test splitting rather than random splits.
 
 ---
 
-## Slide 6: Model Comparison & Naive Baselines
-| Model | MAE | R² |
-|---|---|---|
-| Naive (Yesterday) | 229.30 | -0.60 |
-| Seasonal Naive | 235.17 | -0.63 |
-| Random Forest | 150.37 | 0.35 |
-| XGBoost | 152.54 | 0.33 |
-* ML models significantly outperform naive baselines → complexity is justified
+## Slide 6: Model Progression and Baseline Evaluation
+- Models evaluated: Naive Baseline (Yesterday), Seasonal Naive (Last Week), Linear Regression, Random Forest, XGBoost Regressor.
+- Results demonstrate that tree ensemble models significantly outperform naive baselines, confirming the predictive value of engineered features.
 
 ---
 
-## Slide 7: Walk-Forward Validation & Prediction Intervals
-* 5-fold expanding-window walk-forward validation
-* Walk-Forward MAE: 150.16 (production-realistic estimate)
-* 90% prediction intervals: [−293, +372]
-* Staffing/inventory planned for upper bound → safety margin
+## Slide 7: Walk-Forward Validation and Uncertainty Quantification
+- 5-fold expanding-window walk-forward validation provides production-realistic accuracy estimates.
+- 90% prediction intervals quantify forecast uncertainty, allowing risk-adjusted scheduling for peak demand scenarios.
 
 ---
 
-## Slide 8: SHAP Explainability & Business Interpretation
-* Top demand drivers: Rolling_7, Lag_1, Lag_7, meal_type, has_promotion
-* **Business statement**: "Historical demand momentum, weekly cyclical patterns, and promotional activity are the strongest contributors to high-demand predictions."
+## Slide 8: SHAP Feature Explainability
+- SHAP TreeExplainer identifies top demand drivers: 7-day rolling momentum, 7-day lag, 1-day lag, meal type, and promotion status.
+- Translates model behavior into clear business statements for managerial decision-making.
 
 ---
 
-## Slide 9: Operations Intelligence — Staffing & Inventory
-* **Staffing Engine**: `ceil(Demand/50) + Demand Bonus + 10% Safety Buffer`
-* **Recipe-Based Inventory**: 14 menu items mapped to per-ingredient requirements (kg)
-* **What-If Analysis**: Compare promotion ON/OFF, weather, weekend scenarios
-* **Prediction Intervals**: Risk-adjusted planning using forecast uncertainty
+## Slide 9: Operations Intelligence (Staffing and Inventory)
+- Staffing Engine: Computes required personnel based on demand level adjustments and a 10% safety buffer.
+- Inventory Intelligence: Maps forecasted demand to recipe requirements for 14 menu items, outputting ingredient procurement lists in kilograms.
+- What-If Analysis: Evaluates operational scenarios to compare promotion, weather, and weekend effects.
 
 ---
 
-## Slide 10: Conclusion & Business Impact
-* 10,000+ transactions → 8,945 aggregate demand slots → 20 ML features → 5 models compared
-* System converts raw sales data into actionable staffing schedules and ingredient procurement lists
-* 23 automated unit tests, GitHub Actions CI, reproducible pipeline
-* Reduces food waste, optimizes staff scheduling, eliminates peak-hour stockouts
+## Slide 10: System Verification and Business Value
+- 10,000 order records processed, 8,945 demand slots modeled.
+- 23 unit tests passing with automated GitHub Actions CI integration.
+- Delivers a decision-support system that reduces labor costs, minimizes food waste, and prevents stockouts.

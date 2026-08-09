@@ -1,121 +1,114 @@
 # Restaurant Demand Intelligence & Operations Optimization System
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![SQLite](https://img.shields.io/badge/SQLite-Database-003B57.svg)](https://www.sqlite.org/)
-[![XGBoost](https://img.shields.io/badge/ML-XGBoost-orange.svg)](https://xgboost.readthedocs.io/)
-[![SHAP](https://img.shields.io/badge/Explainability-SHAP-green.svg)](https://shap.readthedocs.io/)
-[![Streamlit](https://img.shields.io/badge/App-Streamlit-FF4B4B.svg)](https://streamlit.io/)
-[![Power BI](https://img.shields.io/badge/BI-Power%20BI-F2C811.svg)](https://powerbi.microsoft.com/)
-[![Tests](https://img.shields.io/badge/Tests-23%20Passing-brightgreen.svg)]()
+| Metadata | Details |
+| :--- | :--- |
+| **Author** | **Sanman Kadam** |
+| **Role Target** | Data Analyst / Data Scientist / Operations Research Analyst |
+| **Technologies** | Python, SQL, XGBoost, Random Forest, SHAP, Streamlit, Power BI |
+| **Dataset** | Restaurant Order Transactions (10,000 records across 50 locations) |
+| **Repository** | Restaurant-Demand-Forecasting |
 
-**Author: Sanman Kadam**
-
-An end-to-end **demand intelligence and operations optimization system** for restaurants. This project goes far beyond sales prediction — it forecasts aggregate demand per restaurant and meal shift, then converts predictions into actionable **staffing recommendations, recipe-based ingredient procurement lists, and risk-adjusted operational plans**.
-
-Built with: **Python → SQL → Machine Learning → SHAP → Streamlit → Power BI**
+An end-to-end demand intelligence and operations optimization system for multi-location restaurants. This system goes beyond basic sales forecasting by predicting aggregate demand per restaurant location and meal shift, then translating predictions into actionable recommendations for staffing levels, recipe-based ingredient procurement, and operational risk management.
 
 ---
 
-## 🎯 Business Problem & System Capabilities
+## Business Problem & Operational Objectives
 
-Restaurants struggle with demand unpredictability, leading to understaffing, food waste, and stockouts. This system answers:
+Restaurant management faces significant operational challenges due to demand variance. Inaccurate forecasting causes:
+- **Understaffing**: Service delays, lower customer satisfaction, and lost revenue during peak demand.
+- **Overstaffing**: Excess labor expenditure during low-volume shifts.
+- **Inventory Waste and Stockouts**: Over-purchasing perishable items or depleting key ingredients prematurely.
+
+### Core System Capabilities
 
 | Business Question | System Output |
-|:---|:---|
-| How much demand will each restaurant have tomorrow? | XGBoost demand forecast per slot |
-| Which meal period has highest demand? | Meal-type accuracy breakdown |
-| Which factors influence demand most? | SHAP explainability analysis |
-| How many employees should be scheduled? | Staffing recommendation (with safety buffer) |
-| How much inventory should be prepared? | Recipe-based ingredient procurement list |
-| Which restaurants under/over-perform? | SQL performance classification view |
-| How accurate are our forecasts? | Walk-forward validation + prediction intervals |
-| What happens if we run a promotion? | What-If scenario analysis |
+| :--- | :--- |
+| How much demand will each restaurant experience tomorrow? | XGBoost demand forecast per slot |
+| Which meal period will have the highest volume? | Meal-type accuracy breakdown |
+| Which factors influence demand most strongly? | SHAP explainability analysis |
+| How many staff members should be scheduled? | Staffing recommendation engine with safety buffers |
+| How much inventory should be prepared? | Recipe-based ingredient requirement calculations |
+| Which locations are consistently under or over-performing? | SQL performance classification views |
+| How reliable are the forecasts? | Walk-forward validation and 90% prediction intervals |
+| What is the expected impact of promotional campaigns? | What-If scenario analysis |
 
 ---
 
-## 🏗️ System Architecture
+## System Architecture
 
 ```text
 Raw Data (CSV)
-       │
-       ▼
+      │
+      ▼
 Data Validation (Quality Gates)
-       │
-       ▼
+      │
+      ▼
 Data Cleaning & Transformation
-       │
-       ▼
-Demand Aggregation (per restaurant/date/meal)
-       │
-       ▼
+      │
+      ▼
+Demand Aggregation (per location/date/meal)
+      │
+      ▼
 SQLite Relational Database
-       │
-       ▼
-Feature Engineering (Calendar + Lag + Rolling)
-       │
-       ▼
-Naive Baselines → Linear Regression → Random Forest → XGBoost
-       │
-       ▼
-Walk-Forward Validation + Prediction Intervals
-       │
-       ▼
+      │
+      ▼
+Feature Engineering (Calendar, Lag, Rolling)
+      │
+      ▼
+Baseline Models → Linear Regression → Random Forest → XGBoost
+      │
+      ▼
+Walk-Forward Validation & Prediction Intervals
+      │
+      ▼
 SHAP Explainability
-       │
-  ┌────┴────┐
-  ▼         ▼
+      │
+  ┌───┴───┐
+  ▼       ▼
 Staffing  Inventory
 Engine    Intelligence
-  │         │
-  ▼         ▼
-Power BI  Streamlit App
+  │       │
+  ▼       ▼
+Power BI  Streamlit Application
 Dashboard (What-If Analysis)
 ```
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```text
 restaurant-demand-intelligence/
-│
 ├── data/
 │   ├── raw/restaurant_sales_data.csv
 │   ├── cleaned/orders_cleaned.csv
 │   ├── processed/demand_aggregated.csv
 │   └── features/demand_features.csv
-│
 ├── notebooks/
-│   ├── Complete_Analysis.ipynb          ← Single comprehensive notebook
-│   └── plots/                           ← EDA, SHAP, forecast plots
-│
+│   ├── Complete_Analysis.ipynb
+│   └── plots/
 ├── src/
-│   ├── data/validator.py, cleaner.py    ← Data quality & ETL
-│   ├── features/engineer.py             ← Time-series feature engineering
-│   ├── models/baselines.py, trainer.py  ← Naive baselines + ML models
-│   ├── operations/staffing.py           ← Staffing optimization
-│   ├── operations/inventory.py          ← Recipe-based inventory intelligence
-│   ├── database/manager.py             ← SQLite integration
-│   ├── pipeline.py                      ← Master end-to-end pipeline
-│   └── generate_notebook.py             ← Notebook generator
-│
+│   ├── data/validator.py, cleaner.py
+│   ├── features/engineer.py
+│   ├── models/baselines.py, trainer.py
+│   ├── operations/staffing.py, inventory.py
+│   ├── database/manager.py
+│   ├── pipeline.py
+│   └── generate_notebook.py
 ├── sql/
-│   ├── create_tables.sql, analysis.sql, views.sql
-│
-├── database/restaurant_demand.db        ← SQLite (regenerated by pipeline)
-├── models/                              ← Serialized ML models (regenerated)
-│
+│   ├── create_tables.sql
+│   ├── analysis.sql
+│   └── views.sql
+├── database/restaurant_demand.db
+├── models/
 ├── dashboard/
-│   ├── power_bi_data_exports/           ← Ready-to-import CSVs
-│   └── power_bi_guide.md               ← 4-page dashboard specification
-│
-├── app/app.py                           ← Streamlit web application
-│
-├── tests/                               ← Unit tests (23 tests)
+│   ├── power_bi_data_exports/
+│   └── power_bi_guide.md
+├── app/app.py
+├── tests/
 │   ├── test_cleaning.py
 │   ├── test_features.py
 │   └── test_operations.py
-│
 ├── reports/
 │   ├── data_quality_report.json
 │   ├── model_comparison.csv
@@ -124,8 +117,7 @@ restaurant-demand-intelligence/
 │   ├── accuracy_by_meal.csv
 │   ├── project_summary.md
 │   └── presentation_deck_outline.md
-│
-├── .github/workflows/ci.yml            ← GitHub Actions CI
+├── .github/workflows/ci.yml
 ├── requirements.txt
 ├── .gitignore
 └── README.md
@@ -133,84 +125,64 @@ restaurant-demand-intelligence/
 
 ---
 
-## 🚀 Quick Start
+## Execution Guide
 
+### 1. Installation
 ```bash
-# 1. Install dependencies
 pip install -r requirements.txt
+```
 
-# 2. Run the full pipeline (data → cleaning → features → SQL → ML → SHAP → exports)
+### 2. Pipeline Execution
+```bash
 python src/pipeline.py
+```
 
-# 3. Run unit tests
+### 3. Unit Verification
+```bash
 python -m pytest tests/ -v
+```
 
-# 4. Launch Streamlit app
+### 4. Interactive Web Application
+```bash
 streamlit run app/app.py
 ```
 
 ---
 
-## 📊 Model Benchmarks
+## Model Evaluation & Performance Summary
 
-Chronological train/test split with walk-forward validation. Naive baselines included for comparison.
+Evaluated using chronological train-test splits and 5-fold expanding-window walk-forward validation to eliminate temporal data leakage.
 
-| Model | MAE | RMSE | R² | MAPE% |
-|:---|:---:|:---:|:---:|:---:|
-| Naive (Yesterday) | 229.30 | 330.10 | -0.5964 | 201.42 |
+| Model | MAE | RMSE | R² | MAPE (%) |
+| :--- | :---: | :---: | :---: | :---: |
+| Naive Baseline (Yesterday) | 229.30 | 330.10 | -0.5964 | 201.42 |
 | Seasonal Naive (Last Week) | 235.17 | 333.37 | -0.6283 | 155.99 |
 | Linear Regression | 274.21 | 764.96 | -7.5732 | 197.50 |
-| **Random Forest** | **150.37** | **209.97** | **0.3541** | **137.06** |
-| XGBoost | 152.54 | 213.38 | 0.3329 | 143.10 |
+| Random Forest | 150.37 | 209.97 | 0.3541 | 137.06 |
+| XGBoost Regressor | 152.54 | 213.38 | 0.3329 | 143.10 |
 
-**Walk-Forward Validation (XGBoost, 5 folds):** MAE = 150.16, R² = 0.3293
-
-> ML models (Random Forest, XGBoost) significantly outperform naive baselines, demonstrating the value of engineered features and non-linear modeling.
+**Walk-Forward Validation (XGBoost, 5 Folds)**: Aggregate MAE = 150.16, R² = 0.3293
 
 ---
 
-## 🔑 Key Differentiators
+## Key Differentiators
 
-| Feature | What It Does |
-|:---|:---|
-| **Seasonal Naive Baseline** | Establishes minimum bar ML must beat |
-| **Walk-Forward Validation** | Production-realistic time-series evaluation |
-| **SHAP Explainability** | Explains *why* the model predicts high/low demand |
-| **Prediction Intervals** | 90% confidence ranges for risk-adjusted planning |
-| **What-If Analysis** | Compare promotion/weather/weekend scenarios |
-| **Recipe-Based Inventory** | 14 menu items → per-ingredient procurement lists |
-| **Staffing Engine** | Dynamic recommendations with safety buffers |
-| **Data Quality Gates** | Automated validation with PASS/FAIL reporting |
+1. **Baseline Comparisons**: Benchmarked machine learning models against naive heuristics to confirm predictive gain.
+2. **Temporal Leakage Prevention**: Strict chronological splits and lag transformations using past observations.
+3. **Walk-Forward Validation**: Evaluated performance across expanding temporal windows.
+4. **SHAP Interpretability**: Quantified feature contributions to explain model output.
+5. **Prediction Intervals**: Provided 90% confidence bounds for risk-aware scheduling.
+6. **Recipe Mapping**: Converted item-level demand forecasts into raw ingredient procurement weights.
+7. **What-If Analysis**: Simulated operational scenarios to evaluate promotion and weekend impacts.
 
 ---
 
-## 💡 Quantified Business Impact
+## Technical Stack Summary
 
-```text
-📊 10,000+ transactions processed across 50 restaurants
-📊 14 menu items with full recipe-to-ingredient mapping
-📊 20 ML features (calendar + lag + rolling + contextual)
-📊 5 models compared (2 baselines + 3 ML)
-📊 5-fold walk-forward validation
-📊 90% prediction intervals for uncertainty quantification
-📊 23 automated unit tests passing
-📊 4-page Power BI dashboard specification
-📊 7-module interactive Streamlit application
-📊 10 analytical SQL queries + 4 database views
-```
-
----
-
-## 🎓 Technologies Used
-
-| Layer | Technology |
-|:---|:---|
-| **Data Processing** | Python, Pandas, NumPy |
-| **Database** | SQLite, SQLAlchemy |
-| **Machine Learning** | Scikit-Learn, XGBoost |
-| **Explainability** | SHAP (TreeExplainer) |
-| **Visualization** | Matplotlib, Seaborn, Plotly |
-| **Web Application** | Streamlit |
-| **Business Intelligence** | Power BI |
-| **Testing** | pytest |
-| **CI/CD** | GitHub Actions |
+- **Language**: Python 3.10
+- **Database**: SQLite (SQL DDL, Views, Analytical Queries)
+- **Machine Learning**: Scikit-Learn, XGBoost, SHAP
+- **Web Application**: Streamlit
+- **Business Intelligence**: Power BI
+- **Testing**: pytest
+- **CI/CD**: GitHub Actions

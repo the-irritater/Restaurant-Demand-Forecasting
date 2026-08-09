@@ -30,7 +30,6 @@ def validate_raw_data(df: pd.DataFrame) -> dict:
         "overall_status": "PASS"
     }
 
-    # Quality gates
     gates = {}
     gates["no_duplicates"] = "PASS" if report["duplicate_rows"] == 0 else "WARNING"
     gates["no_missing_critical"] = "PASS" if report["total_missing_values"] == 0 else "WARNING"
@@ -72,9 +71,7 @@ def print_quality_report(report: dict):
     print("-" * 60)
     print("  Quality Gates:")
     for gate, status in report["quality_gates"].items():
-        icon = "✅" if status == "PASS" else ("⚠️" if status == "WARNING" else "❌")
-        print(f"    {icon} {gate}: {status}")
+        print(f"    [{status}] {gate}")
     print("-" * 60)
-    overall_icon = "✅" if report["overall_status"] == "PASS" else ("⚠️" if report["overall_status"] == "WARNING" else "❌")
-    print(f"  Overall Status: {overall_icon} {report['overall_status']}")
+    print(f"  Overall Status: [{report['overall_status']}]")
     print("=" * 60)
