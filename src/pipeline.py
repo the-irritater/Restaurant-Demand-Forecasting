@@ -282,25 +282,41 @@ def run_pipeline():
     # PHASE 11: SHAP EXPLAINABILITY
     # ═══════════════════════════════════════════════════════════
     print("\n▶ Phase 11: SHAP Explainability")
-    explainer = shap.TreeExplainer(best_model)
     shap_sample = X_test.sample(min(500, len(X_test)), random_state=42)
-    shap_values = explainer(shap_sample)
+    shap_values = None
 
-    plt.figure(figsize=(10, 6))
-    shap.summary_plot(shap_values, shap_sample, show=False)
-    plt.title("SHAP Feature Impact on Demand Prediction")
-    plt.tight_layout()
-    plt.savefig(f"{plot_dir}/shap_summary.png", dpi=150, bbox_inches="tight")
-    plt.close()
+    try:
+        explainer = shap.TreeExplainer(best_model)
+        shap_values = explainer(shap_sample)
+        print("  SHAP values computed using XGBoost TreeExplainer")
+    except Exception as e:
+        print(f"  XGBoost TreeExplainer note ({e}), using Random Forest TreeExplainer fallback...")
+        try:
+            explainer = shap.TreeExplainer(trained_models["Random Forest"])
+            shap_values = explainer(shap_sample)
+            print("  SHAP values computed using Random Forest TreeExplainer fallback")
+        except Exception as e2:
+            print(f"  SHAP computation note: {e2}")
 
-    plt.figure(figsize=(10, 6))
-    shap.plots.bar(shap_values, show=False)
-    plt.title("SHAP Mean Feature Importance")
-    plt.tight_layout()
-    plt.savefig(f"{plot_dir}/shap_bar.png", dpi=150, bbox_inches="tight")
-    plt.close()
+    if shap_values is not None:
+        try:
+            plt.figure(figsize=(10, 6))
+            shap.summary_plot(shap_values, shap_sample, show=False)
+            plt.title("SHAP Feature Impact on Demand Prediction")
+            plt.tight_layout()
+            plt.savefig(f"{plot_dir}/shap_summary.png", dpi=150, bbox_inches="tight")
+            plt.close()
 
-    # Feature importance bar
+            plt.figure(figsize=(10, 6))
+            shap.plots.bar(shap_values, show=False)
+            plt.title("SHAP Mean Feature Importance")
+            plt.tight_layout()
+            plt.savefig(f"{plot_dir}/shap_bar.png", dpi=150, bbox_inches="tight")
+            plt.close()
+        except Exception as e_plot:
+            print(f"  SHAP plotting note: {e_plot}")
+
+    # Feature importance bar (Always generated)
     fig, ax = plt.subplots(figsize=(10, 6))
     imp = pd.Series(best_model.feature_importances_, index=feature_cols).sort_values()
     imp.plot(kind="barh", color="#e74c3c", ax=ax)
@@ -310,7 +326,7 @@ def run_pipeline():
     plt.savefig(f"{plot_dir}/feature_importance.png", dpi=150)
     plt.close()
 
-    print(f"  SHAP & importance plots saved to {plot_dir}/")
+    print(f"  Feature importance plots saved to {plot_dir}/")
 
     # Actual vs Predicted plot
     fig, ax = plt.subplots(figsize=(10, 5))

@@ -746,9 +746,14 @@ This transforms the project from simple ML prediction into **decision intelligen
 
     # ── SECTION 22: SHAP ───────────────────────────────────────
     cells.append(md("""## 15. SHAP Explainability — Why Does the Model Predict High/Low Demand?"""))
-    cells.append(code("""explainer = shap.TreeExplainer(xgb)
-shap_sample = X_test.sample(min(500, len(X_test)), random_state=42)
-shap_values = explainer(shap_sample)
+    cells.append(code("""shap_sample = X_test.sample(min(500, len(X_test)), random_state=42)
+try:
+    explainer = shap.TreeExplainer(xgb)
+    shap_values = explainer(shap_sample)
+except Exception as e:
+    print(f"XGBoost TreeExplainer note ({e}), using Random Forest TreeExplainer fallback...")
+    explainer = shap.TreeExplainer(rf)
+    shap_values = explainer(shap_sample)
 
 plt.figure(figsize=(10, 7))
 shap.summary_plot(shap_values, shap_sample, show=False)
@@ -757,11 +762,14 @@ plt.tight_layout()
 plt.show()"""))
 
     cells.append(code("""# Feature importance ranking
-plt.figure(figsize=(10, 6))
-shap.plots.bar(shap_values, show=False)
-plt.title('SHAP Mean Absolute Feature Importance', fontsize=14, fontweight='bold')
-plt.tight_layout()
-plt.show()
+try:
+    plt.figure(figsize=(10, 6))
+    shap.plots.bar(shap_values, show=False)
+    plt.title('SHAP Mean Absolute Feature Importance', fontsize=14, fontweight='bold')
+    plt.tight_layout()
+    plt.show()
+except Exception as e:
+    print(f"SHAP bar plot note: {e}")
 
 # Top features interpretation
 imp = pd.Series(xgb.feature_importances_, index=feature_cols).sort_values(ascending=False)
