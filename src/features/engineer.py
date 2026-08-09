@@ -1,9 +1,12 @@
 """
-Feature Engineering Module — Calendar Grid & Leakage-Free Time-Series Features
+Feature Engineering Module — Calendar Grid, Leakage-Free Time-Series Features & Inference Feature Service
 Restaurant Demand Intelligence & Operations Optimization System
 Author: Sanman Kadam
 """
 
+import sqlite3
+import joblib
+import os
 import pandas as pd
 import numpy as np
 from sklearn.preprocessing import LabelEncoder
@@ -24,7 +27,6 @@ def create_calendar_grid(df_demand: pd.DataFrame) -> pd.DataFrame:
     meal_types = df["meal_type"].unique()
     all_dates = pd.date_range(min_date, max_date, freq="D")
 
-    # Build full grid
     grid_list = []
     for _, rest_row in restaurants.iterrows():
         rid = rest_row["restaurant_id"]
@@ -39,14 +41,12 @@ def create_calendar_grid(df_demand: pd.DataFrame) -> pd.DataFrame:
 
     grid = pd.concat(grid_list, ignore_index=True)
 
-    # Merge actual demand data onto full calendar grid
     merged = grid.merge(
         df,
         on=["date", "restaurant_id", "restaurant_type", "meal_type"],
         how="left"
     )
 
-    # Fill unobserved dates with zero demand
     merged["total_quantity"] = merged["total_quantity"].fillna(0)
     merged["total_orders"] = merged["total_orders"].fillna(0)
     merged["total_revenue"] = merged["total_revenue"].fillna(0.0)
@@ -85,20 +85,17 @@ def create_lag_features(
     
     Zero Leakage Guarantee:
     - shift(1) is applied first for rolling calculations.
-    - NaNs resulting from initial lag periods (e.g. first 28 days) are NOT imputed with
-      future or full-series medians. They are either dropped or filtered out.
+    - NaNs resulting from initial lag periods are NOT imputed with future/full-series medians.
     """
     if group_cols is None:
         group_cols = ["restaurant_id", "meal_type"]
 
     out = df.copy()
 
-    # Create lag features
     for lag in [1, 7, 14, 28]:
         col_name = f"Lag_{lag}"
         out[col_name] = out.groupby(group_cols)[target].shift(lag)
 
-    # Create rolling features (shift first, then rolling window)
     for window in [7, 14, 28]:
         col_name = f"Rolling_{window}"
         out[col_name] = out.groupby(group_cols)[target].transform(
@@ -111,7 +108,6 @@ def create_lag_features(
     ]
 
     if drop_initial_lags:
-        # Drop rows where lag features are missing (initial 28 days per series)
         out = out.dropna(subset=lag_roll_cols).reset_index(drop=True)
 
     return out
@@ -132,6 +128,101 @@ def encode_categoricals(df: pd.DataFrame):
         encoders[col] = le
 
     return out, encoders
+
+
+def build_inference_features(
+    restaurant_id: int,
+    restaurant_type: str,
+    meal_type: str,
+    target_date: str,
+    weather_condition: str = "Sunny",
+    has_promotion: int = 0,
+    special_event: int = 0,
+    db_path: str = None,
+    encoders: dict = None,
+) -> pd.DataFrame:
+    """
+    SINGLE SOURCE OF TRUTH INFERENCE FEATURE SERVICE.
+    
+    Constructs 100% calendar-aware lag and rolling features for production inference
+    by querying historical demand from SQLite database up to target_date.
+    
+    Prevents row-index assumption mismatches in Streamlit or What-If analysis.
+    """
+    if db_path is None:
+        db_path = os.path.join(os.path.dirname(__file__), "..", "database", "restaurant_demand.db")
+
+    target_dt = pd.to_datetime(target_date)
+    start_dt = target_dt - pd.Timedelta(days=45)
+
+    if os.path.exists(db_path):
+        conn = sqlite3.connect(db_path)
+        sql = f"""
+        SELECT date, restaurant_id, restaurant_type, meal_type, total_quantity,
+               has_promotion, special_event, weather_condition
+        FROM daily_demand
+        WHERE restaurant_id = {restaurant_id}
+          AND meal_type = '{meal_type}'
+          AND date >= '{start_dt.strftime("%Y-%m-%d")}'
+          AND date < '{target_dt.strftime("%Y-%m-%d")}';
+        """
+        hist_df = pd.read_sql_query(sql, conn)
+        conn.close()
+    else:
+        hist_df = pd.DataFrame()
+
+    # Build calendar grid for past 45 days up to target_date
+    past_dates = pd.date_range(start_dt, target_dt, freq="D")
+    grid = pd.DataFrame({
+        "date": past_dates,
+        "restaurant_id": restaurant_id,
+        "restaurant_type": restaurant_type,
+        "meal_type": meal_type,
+    })
+
+    if not hist_df.empty:
+        hist_df["date"] = pd.to_datetime(hist_df["date"])
+        merged = grid.merge(hist_df, on=["date", "restaurant_id", "restaurant_type", "meal_type"], how="left")
+        merged["total_quantity"] = merged["total_quantity"].fillna(0)
+    else:
+        merged = grid.copy()
+        merged["total_quantity"] = 250.0
+
+    # Set target date row attributes
+    target_mask = merged["date"] == target_dt
+    merged.loc[target_mask, "has_promotion"] = int(has_promotion)
+    merged.loc[target_mask, "special_event"] = int(special_event)
+    merged.loc[target_mask, "weather_condition"] = weather_condition
+
+    # Compute calendar-aware lag and rolling features
+    merged = create_datetime_features(merged)
+    
+    # Lag calculation
+    for lag in [1, 7, 14, 28]:
+        merged[f"Lag_{lag}"] = merged["total_quantity"].shift(lag)
+
+    for window in [7, 14, 28]:
+        merged[f"Rolling_{window}"] = merged["total_quantity"].shift(1).rolling(window, min_periods=window).mean()
+
+    # Fallback for short histories
+    for col in ["Lag_1", "Lag_7", "Lag_14", "Lag_28", "Rolling_7", "Rolling_14", "Rolling_28"]:
+        if merged.loc[target_mask, col].isna().any():
+            merged[col] = merged[col].fillna(merged["total_quantity"].median() if merged["total_quantity"].median() > 0 else 250.0)
+
+    # Encode categoricals using provided encoders
+    if encoders:
+        target_row = merged[target_mask].copy()
+        target_row["meal_type_encoded"] = encoders["meal_type"].transform([meal_type])[0]
+        target_row["weather_encoded"] = encoders["weather_condition"].transform([weather_condition])[0]
+        target_row["restaurant_type_encoded"] = encoders["restaurant_type"].transform([restaurant_type])[0]
+    else:
+        target_row = merged[target_mask].copy()
+        target_row["meal_type_encoded"] = 0
+        target_row["weather_encoded"] = 0
+        target_row["restaurant_type_encoded"] = 0
+
+    feature_cols = get_feature_columns()
+    return target_row[feature_cols].reset_index(drop=True)
 
 
 def get_feature_columns():

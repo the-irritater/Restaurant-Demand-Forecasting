@@ -11,8 +11,9 @@ import plotly.graph_objects as go
 
 # Add project root to sys.path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from src.features.engineer import build_inference_features
 from src.operations.staffing import categorize_demand, recommend_staff, staffing_risk_assessment
-from src.operations.inventory import estimate_aggregate_ingredients, get_recipe_dataframe, RECIPE_DB
+from src.operations.inventory import estimate_aggregate_ingredients, calculate_dynamic_menu_mix, get_recipe_dataframe, RECIPE_DB
 
 # Page Configuration
 st.set_page_config(
@@ -93,29 +94,6 @@ def query_db(sql):
     return df
 
 
-def auto_fetch_lags(restaurant_id: int, meal_type: str):
-    """Auto-calculate exact historical calendar lags from SQLite database."""
-    sql = f"""
-    SELECT total_quantity FROM daily_demand
-    WHERE restaurant_id = {restaurant_id} AND meal_type = '{meal_type}'
-    ORDER BY date DESC LIMIT 28;
-    """
-    df = query_db(sql)
-    if not df.empty and len(df) >= 7:
-        lag_1 = float(df["total_quantity"].iloc[0])
-        lag_7 = float(df["total_quantity"].iloc[min(6, len(df)-1)])
-        lag_14 = float(df["total_quantity"].iloc[min(13, len(df)-1)])
-        lag_28 = float(df["total_quantity"].iloc[-1])
-        rolling_7 = float(df["total_quantity"].head(7).mean())
-        rolling_14 = float(df["total_quantity"].head(14).mean())
-        rolling_28 = float(df["total_quantity"].mean())
-    else:
-        lag_1, lag_7, lag_14, lag_28 = 250.0, 270.0, 260.0, 255.0
-        rolling_7, rolling_14, rolling_28 = 260.0, 258.0, 256.0
-
-    return lag_1, lag_7, lag_14, lag_28, rolling_7, rolling_14, rolling_28
-
-
 model, metadata, encoders = load_artifacts()
 
 # Navigation
@@ -140,7 +118,7 @@ if page == "Executive Dashboard":
         total_qty = demand_df["total_quantity"].sum()
         total_rev = demand_df["total_revenue"].sum()
         avg_demand = demand_df["total_quantity"].mean()
-        best_model_name = metadata.get("model", "XGBoost Regressor")
+        best_model_name = metadata.get("model", "Random Forest Regressor")
 
         c1, c2, c3, c4 = st.columns(4)
         with c1:
@@ -150,7 +128,7 @@ if page == "Executive Dashboard":
         with c3:
             st.markdown(f'<div class="kpi-card"><div class="kpi-label">Average Demand / Slot</div><div class="kpi-value">{avg_demand:.0f}</div></div>', unsafe_allow_html=True)
         with c4:
-            st.markdown(f'<div class="kpi-card"><div class="kpi-label">Selected Model</div><div class="kpi-value" style="font-size:20px;">{best_model_name}</div></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="kpi-card"><div class="kpi-label">CV Selected Model</div><div class="kpi-value" style="font-size:20px;">{best_model_name}</div></div>', unsafe_allow_html=True)
 
         st.divider()
 
@@ -191,46 +169,33 @@ elif page == "Demand Predictor & Operations":
         weather = st.selectbox("Weather Condition", ["Sunny", "Cloudy", "Rainy"])
 
     with c2:
-        st.subheader("Market Context & Auto-Calculated Lags")
+        st.subheader("Market Context & Calendar-Aware Feature Service")
         has_promo = st.selectbox("Promotion Active?", ["No", "Yes"]) == "Yes"
         special_event = st.selectbox("Special Event?", ["No", "Yes"]) == "Yes"
 
-        auto_lags = st.checkbox("Auto-Calculate Lags from Database History", value=True)
-        if auto_lags:
-            l1, l7, l14, l28, r7, r14, r28 = auto_fetch_lags(restaurant_id, meal_type)
-            st.info(f"Auto-Calculated Lags: Lag_1={l1:.0f} | Lag_7={l7:.0f} | Lag_14={l14:.0f} | Rolling_7={r7:.1f}")
-        else:
-            l1 = st.number_input("Prior Day Demand (Lag_1)", value=250.0)
-            l7 = st.number_input("Prior Week Same Day (Lag_7)", value=270.0)
-            l14 = st.number_input("Bi-Weekly Demand (Lag_14)", value=260.0)
-            l28 = st.number_input("Monthly Demand (Lag_28)", value=255.0)
-            r7 = st.number_input("7-Day Moving Average", value=260.0)
-            r14 = st.number_input("14-Day Moving Average", value=258.0)
-            r28 = st.number_input("28-Day Moving Average", value=256.0)
+        st.info("Feature Service: Automatically constructs calendar-aware lag features (t-1, t-7, t-14, t-28 days) from SQLite database history.")
 
     if st.button("Generate Forecast & Operations Plan", type="primary", use_container_width=True):
         if model is not None and encoders:
-            # Encoder transformation matching model training exactly
-            rt_enc = encoders["restaurant_type"].transform([restaurant_type])[0]
-            mt_enc = encoders["meal_type"].transform([meal_type])[0]
-            wt_enc = encoders["weather_condition"].transform([weather])[0]
+            # Build 100% calendar-aware inference feature vector
+            X_infer = build_inference_features(
+                restaurant_id=restaurant_id,
+                restaurant_type=restaurant_type,
+                meal_type=meal_type,
+                target_date=pred_date.strftime("%Y-%m-%d"),
+                weather_condition=weather,
+                has_promotion=int(has_promo),
+                special_event=int(special_event),
+                encoders=encoders
+            )
 
-            dow = pred_date.weekday()
-            features = np.array([[
-                rt_enc, mt_enc, wt_enc,
-                int(has_promo), int(special_event), dow, pred_date.day,
-                pred_date.isocalendar()[1], pred_date.month, (pred_date.month - 1) // 3 + 1,
-                1 if dow >= 5 else 0, 1 if pred_date.day == 1 else 0,
-                0, l1, l7, l14, l28, r7, r14, r28
-            ]])
-
-            predicted = max(10, float(model.predict(features)[0]))
+            predicted = max(10, float(model.predict(X_infer)[0]))
             staff_rec = recommend_staff(predicted)
             inv_df = estimate_aggregate_ingredients(predicted)
 
             pi = metadata.get("prediction_interval_90", {})
-            lower = max(0, predicted + pi.get("lower_offset", -100))
-            upper = predicted + pi.get("upper_offset", 100)
+            lower = max(0, predicted + pi.get("lower_offset", -72.8))
+            upper = predicted + pi.get("upper_offset", 175.0)
 
             st.divider()
             st.subheader("Forecast & Resource Allocation Results")
@@ -269,38 +234,45 @@ elif page == "Demand Predictor & Operations":
 
 # Module 3: What-If Scenario Analysis
 elif page == "What-If Scenario Analysis":
-    st.header("What-If Operational Scenario Analysis")
-    st.markdown("Evaluate changes in forecasted demand, staffing, and inventory requirements across operational scenarios.")
+    st.header("What-If Operational Scenario Simulation")
+    st.markdown("Simulate changes in forecasted demand, staffing, and inventory requirements across scenarios using **real historical lag features**.")
 
+    c_ctx1, c_ctx2 = st.columns(2)
+    with c_ctx1:
+        rest_id = st.number_input("Target Location ID", min_value=1, max_value=50, value=1)
+        rest_type = st.selectbox("Restaurant Concept", ["Casual Dining", "Fine Dining", "Food Stall", "Cafe", "Kopitiam"])
+    with c_ctx2:
+        target_date = st.date_input("Target Forecast Date")
+        meal = st.selectbox("Meal Period", ["Breakfast", "Lunch", "Dinner"])
+
+    st.divider()
     sc1, sc2 = st.columns(2)
     with sc1:
         st.subheader("Scenario A (Baseline)")
         a_promo = st.selectbox("Promotion Status (A)", ["No", "Yes"], key="a_promo") == "Yes"
         a_weather = st.selectbox("Weather Condition (A)", ["Sunny", "Cloudy", "Rainy"], key="a_weather")
-        a_weekend = st.selectbox("Weekend Status (A)", ["No", "Yes"], key="a_we") == "Yes"
-        a_meal = st.selectbox("Meal Period (A)", ["Breakfast", "Lunch", "Dinner"], key="a_meal")
 
     with sc2:
-        st.subheader("Scenario B (Alternative)")
+        st.subheader("Scenario B (Simulation)")
         b_promo = st.selectbox("Promotion Status (B)", ["No", "Yes"], index=1, key="b_promo") == "Yes"
         b_weather = st.selectbox("Weather Condition (B)", ["Sunny", "Cloudy", "Rainy"], key="b_weather")
-        b_weekend = st.selectbox("Weekend Status (B)", ["No", "Yes"], key="b_we") == "Yes"
-        b_meal = st.selectbox("Meal Period (B)", ["Breakfast", "Lunch", "Dinner"], key="b_meal")
 
-    if st.button("Evaluate Scenarios", type="primary", use_container_width=True):
+    if st.button("Run Scenario Simulation", type="primary", use_container_width=True):
         if model is not None and encoders:
-            mt_enc_a = encoders["meal_type"].transform([a_meal])[0]
-            wt_enc_a = encoders["weather_condition"].transform([a_weather])[0]
-            mt_enc_b = encoders["meal_type"].transform([b_meal])[0]
-            wt_enc_b = encoders["weather_condition"].transform([b_weather])[0]
+            # Build inference feature vectors keeping real historical lag context fixed
+            X_a = build_inference_features(
+                restaurant_id=rest_id, restaurant_type=rest_type, meal_type=meal,
+                target_date=target_date.strftime("%Y-%m-%d"), weather_condition=a_weather,
+                has_promotion=int(a_promo), special_event=0, encoders=encoders
+            )
+            X_b = build_inference_features(
+                restaurant_id=rest_id, restaurant_type=rest_type, meal_type=meal,
+                target_date=target_date.strftime("%Y-%m-%d"), weather_condition=b_weather,
+                has_promotion=int(b_promo), special_event=0, encoders=encoders
+            )
 
-            def make_features(promo, wt_enc, weekend, mt_enc, lag=250):
-                return np.array([[0, mt_enc, wt_enc, int(promo), 0,
-                                  5 if weekend else 2, 15, 30, 6, 2, int(weekend), 0, 0,
-                                  lag, lag, lag, lag, lag, lag, lag]])
-
-            pred_a = max(10, float(model.predict(make_features(a_promo, wt_enc_a, a_weekend, mt_enc_a))[0]))
-            pred_b = max(10, float(model.predict(make_features(b_promo, wt_enc_b, b_weekend, mt_enc_b))[0]))
+            pred_a = max(10, float(model.predict(X_a)[0]))
+            pred_b = max(10, float(model.predict(X_b)[0]))
             diff = pred_b - pred_a
             pct = (diff / pred_a * 100) if pred_a > 0 else 0
 
@@ -311,7 +283,7 @@ elif page == "What-If Scenario Analysis":
             with rc2:
                 st.markdown(f'<div class="kpi-card"><div class="kpi-label">Scenario B Forecast</div><div class="kpi-value">{pred_b:.0f}</div></div>', unsafe_allow_html=True)
             with rc3:
-                st.markdown(f'<div class="kpi-card"><div class="kpi-label">Variance</div><div class="kpi-value">{diff:+.0f} ({pct:+.1f}%)</div></div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="kpi-card"><div class="kpi-label">Simulated Variance</div><div class="kpi-value">{diff:+.0f} ({pct:+.1f}%)</div></div>', unsafe_allow_html=True)
 
             staff_a = recommend_staff(pred_a)
             staff_b = recommend_staff(pred_b)
@@ -394,17 +366,18 @@ elif page == "Model Performance & SHAP":
         metrics = metadata.get("metrics", {})
         if metrics:
             metrics_df = pd.DataFrame(metrics).T.reset_index().rename(columns={"index": "Model"})
-            st.subheader("Model Evaluation Benchmarks")
+            st.subheader("Model Evaluation Benchmarks (Holdout Test Set)")
             st.dataframe(metrics_df, use_container_width=True, hide_index=True)
 
-        wf = metadata.get("walk_forward_metrics", {})
+        wf = metadata.get("walk_forward_cv_metrics", {})
         if wf:
-            st.subheader("Walk-Forward Validation Summary")
-            st.write(f"**Aggregate MAE:** {wf.get('MAE')} | **R²:** {wf.get('R2')} | **WAPE:** {wf.get('WAPE%')}% | **Bias:** {wf.get('Bias%')}%")
+            st.subheader("Walk-Forward CV Summary (Train/Dev Data)")
+            st.write(f"**Aggregate CV MAE:** {wf.get('MAE')} | **R²:** {wf.get('R2')} | **WAPE:** {wf.get('WAPE%')}% | **Bias:** {wf.get('Bias%')}%")
 
         pi = metadata.get("prediction_interval_90", {})
         if pi:
-            st.write(f"**90% Calibration Prediction Interval:** [{pi.get('lower_offset')}, +{pi.get('upper_offset')}]")
+            st.write(f"**90% Out-of-Sample Calibration Prediction Interval:** [{pi.get('lower_offset')}, +{pi.get('upper_offset')}]")
+            st.write(f"**Empirical Coverage on Holdout Data:** {pi.get('empirical_coverage_pct')}% (Target: 90.0%) | **Average Width:** {pi.get('average_interval_width')} units")
 
     st.divider()
     plot_dir = os.path.join(os.path.dirname(__file__), "..", "notebooks", "plots")
@@ -422,7 +395,7 @@ elif page == "Model Performance & SHAP":
 
     avp_path = os.path.join(plot_dir, "actual_vs_predicted.png")
     if os.path.exists(avp_path):
-        st.subheader("Actual vs Predicted Demand (with 90% Prediction Interval)")
+        st.subheader("Actual vs Predicted Demand (with 90% Calibration Prediction Interval)")
         st.image(avp_path, use_container_width=True)
 
 # Module 7: Power BI Integration Guide

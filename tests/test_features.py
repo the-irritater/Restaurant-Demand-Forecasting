@@ -1,11 +1,17 @@
-"""Unit tests for feature engineering and temporal anti-leakage verification."""
+"""Unit tests for feature engineering, temporal anti-leakage, and inference feature service."""
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import pandas as pd
 import numpy as np
 import unittest
-from src.features.engineer import create_datetime_features, create_lag_features, get_feature_columns
+from src.features.engineer import (
+    create_datetime_features,
+    create_lag_features,
+    get_feature_columns,
+    build_inference_features,
+)
+from src.models.trainer import select_best_model_from_cv, evaluate_conformal_coverage
 
 
 class TestDatetimeFeatures(unittest.TestCase):
@@ -74,6 +80,42 @@ class TestLagFeatures(unittest.TestCase):
         past_mut = mutated_features.loc[0:44, ["Lag_1", "Lag_7", "Rolling_7"]]
 
         pd.testing.assert_frame_equal(past_orig, past_mut)
+
+    def test_inference_feature_service(self):
+        """Test build_inference_features returns exactly 20 feature columns in correct format."""
+        infer_df = build_inference_features(
+            restaurant_id=1,
+            restaurant_type="Cafe",
+            meal_type="Lunch",
+            target_date="2024-02-15",
+            weather_condition="Sunny",
+            has_promotion=1,
+            special_event=0
+        )
+        self.assertEqual(len(infer_df), 1)
+        self.assertEqual(len(infer_df.columns), 20)
+        for col in get_feature_columns():
+            self.assertIn(col, infer_df.columns)
+
+
+class TestModelSelectionAndCoverage(unittest.TestCase):
+    def test_cv_model_selection_winner(self):
+        """Test that model selection correctly picks the model with lowest MAE/WAPE."""
+        cv_results = {
+            "Linear Regression": {"MAE": 55.0, "WAPE%": 105.0},
+            "Random Forest": {"MAE": 49.0, "WAPE%": 96.0},
+            "XGBoost": {"MAE": 50.0, "WAPE%": 98.0},
+        }
+        winner, mae = select_best_model_from_cv(cv_results)
+        self.assertEqual(winner, "Random Forest")
+        self.assertEqual(mae, 49.0)
+
+    def test_conformal_coverage_calculation(self):
+        """Test prediction interval coverage calculation."""
+        y_true = np.array([100, 200, 300, 400, 500])
+        y_pred = np.array([105, 195, 310, 390, 505])
+        coverage = evaluate_conformal_coverage(y_true, y_pred, lower_offset=-20, upper_offset=+20)
+        self.assertEqual(coverage["empirical_coverage_pct"], 100.0)
 
 
 if __name__ == "__main__":

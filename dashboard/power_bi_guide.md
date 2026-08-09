@@ -11,7 +11,7 @@
 ## 1. Data Model and Import
 
 Import the cleaned CSV data exports from `dashboard/power_bi_data_exports/`:
-1. `fact_demand_forecast.csv` (Primary Demand Fact Table with Predictions)
+1. `fact_demand_forecast.csv` (Primary Demand Fact Table with Predictions & `split_type`)
 2. `fact_orders_cleaned.csv` (Transactional Order Line Items)
 3. `dim_restaurants.csv` (Restaurant Location Dimension)
 4. `dim_menu_items.csv` (Menu Item Dimension)
@@ -26,29 +26,39 @@ Import the cleaned CSV data exports from `dashboard/power_bi_data_exports/`:
 
 ---
 
-## 2. Core DAX Measures
+## 2. Core DAX Measures (Out-of-Sample Filtering)
 
 ```dax
-// Total Revenue
+// Total Sales Revenue
 Total Revenue = SUM(fact_demand_forecast[total_revenue])
 
-// Total Actual Demand
+// Total Actual Demand Volume
 Total Demand Quantity = SUM(fact_demand_forecast[total_quantity])
 
-// Total Forecasted Demand
-Total Predicted Quantity = SUM(fact_demand_forecast[predicted_quantity])
+// Total Forecasted Demand (Selected Model)
+Total Forecast Quantity = SUM(fact_demand_forecast[predicted_quantity])
 
-// Average Order Value
-Average Order Value = AVERAGE(fact_orders_cleaned[total_revenue])
+// Out-of-Sample Forecast Mean Absolute Error (MAE)
+Out of Sample MAE = 
+CALCULATE(
+    AVERAGEA(ABS(fact_demand_forecast[forecast_error])),
+    fact_demand_forecast[split_type] = "TEST"
+)
 
-// Forecast Mean Absolute Error
-Forecast MAE = AVERAGEA(ABS(fact_demand_forecast[forecast_error]))
+// Out-of-Sample Weighted Absolute Percentage Error (WAPE %)
+Out of Sample WAPE % = 
+VAR AbsError = CALCULATE(SUMX(fact_demand_forecast, ABS(fact_demand_forecast[forecast_error])), fact_demand_forecast[split_type] = "TEST")
+VAR ActualDemand = CALCULATE(SUM(fact_demand_forecast[total_quantity]), fact_demand_forecast[split_type] = "TEST")
+RETURN DIVIDE(AbsError, ActualDemand, 0) * 100
+
+// Out-of-Sample Forecast Bias %
+Out of Sample Bias % = 
+VAR ErrorSum = CALCULATE(SUMX(fact_demand_forecast, -fact_demand_forecast[forecast_error]), fact_demand_forecast[split_type] = "TEST")
+VAR ActualDemand = CALCULATE(SUM(fact_demand_forecast[total_quantity]), fact_demand_forecast[split_type] = "TEST")
+RETURN DIVIDE(ErrorSum, ActualDemand, 0) * 100
 
 // Recommended Staffing Level
 Total Recommended Staff = SUM(fact_demand_forecast[recommended_staff])
-
-// Estimated Ingredient Weight (kg)
-Total Ingredient Demand KG = SUM(fact_demand_forecast[estimated_ingredient_kg])
 ```
 
 ---
@@ -57,10 +67,10 @@ Total Ingredient Demand KG = SUM(fact_demand_forecast[estimated_ingredient_kg])
 
 ### Page 1: Executive Overview
 - **Target Audience**: C-Suite Executives, Regional Directors
-- **KPI Cards**: Total Orders, Total Revenue, Average Order Value, Peak Meal Shift, Model R² Score.
+- **KPI Cards**: Total Orders, Total Sales Revenue, Average Demand per Shift, Selected Model Name, Out-of-Sample WAPE %.
 - **Visuals**:
-  1. Line Chart: Daily Revenue and Order Demand Trend over time.
-  2. Bar Chart: Top 10 Locations by Total Sales Revenue.
+  1. Line Chart: Daily Sales Revenue and Order Volume Trend.
+  2. Bar Chart: Top 10 Restaurant Locations by Total Sales Revenue.
   3. Donut Chart: Revenue Share by Restaurant Type.
 - **Slicers**: Date Range, Location Type, City.
 
@@ -70,19 +80,19 @@ Total Ingredient Demand KG = SUM(fact_demand_forecast[estimated_ingredient_kg])
   1. Clustered Column Chart: Demand Volume by Meal Shift (Breakfast, Lunch, Dinner).
   2. Heatmap Matrix: Day of Week vs Meal Shift Demand Intensity.
   3. Bar Chart: Weather Condition Impact on Sales Volume.
-  4. Column Chart: Promotion Active vs No Promotion Sales Lift.
+  4. Column Chart: Promotion Active vs No Promotion Demand Lift.
 - **Slicers**: Meal Shift, Weather Condition, Promotion Active, Weekend Flag.
 
-### Page 3: Forecast Performance and Error Analysis
+### Page 3: Forecast Performance & Out-of-Sample Error Analysis
 - **Target Audience**: Data Scientists, Inventory Planners
 - **Visuals**:
-  1. Dual-Axis Line Chart: Actual Demand vs XGBoost Forecasted Demand.
-  2. Scatter Plot: Forecast Error Variance across Locations.
-  3. KPI Cards: MAE, RMSE, MAPE %, Forecast Accuracy %.
-  4. Table Visual: High Variance Outlier Shifts.
-- **Slicers**: Date Range, Restaurant Location, Error Threshold.
+  1. Dual-Axis Line Chart: Actual Demand vs Selected Model Forecast (Filtered to `split_type = TEST`).
+  2. Scatter Plot: Forecast Error Variance across Restaurant Locations.
+  3. KPI Cards: Out-of-Sample MAE, WAPE %, Bias %, 90% Calibration Coverage %.
+  4. Table Visual: Shift-Level Outlier Forecast Error Analysis.
+- **Slicers**: Date Range, Restaurant Location, Split Type (`TRAIN` vs `TEST`).
 
-### Page 4: Operations and Resource Optimization
+### Page 4: Operations & Resource Optimization
 - **Target Audience**: Store Managers, Shift Leads, Kitchen Supervisors
 - **Visuals**:
   1. Gauge Visual: Capacity Utilization % vs Location Seating Capacity.
