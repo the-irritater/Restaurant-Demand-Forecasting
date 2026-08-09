@@ -2,7 +2,7 @@
     "project": "Restaurant Demand Intelligence & Operations Optimization System",
     "author": "Sanman Kadam",
     "model": "Random Forest",
-    "selected_by": "Lowest Out-of-Sample MAE / WAPE",
+    "selected_by": "Lowest 5-Fold Walk-Forward CV MAE on Train/Dev Data",
     "training_date": "2026-08-10",
     "features": [
         "restaurant_type_encoded",
@@ -75,18 +75,21 @@
             "MAPE%": 123.46
         }
     },
-    "walk_forward_metrics": {
+    "walk_forward_cv_metrics": {
         "Model": "Walk-Forward Aggregate",
-        "MAE": 49.76,
-        "RMSE": 108.21,
-        "R2": 0.5129,
-        "WAPE%": 96.43,
-        "Bias%": 7.59,
-        "MAPE%": 107.64
+        "MAE": 49.15,
+        "RMSE": 105.73,
+        "R2": 0.5263,
+        "WAPE%": 96.41,
+        "Bias%": 8.32,
+        "MAPE%": 105.23
     },
     "prediction_interval_90": {
-        "lower_offset": -73.97,
-        "upper_offset": 176.49
+        "lower_offset": -72.8,
+        "upper_offset": 175.01,
+        "target_coverage_pct": 90.0,
+        "empirical_coverage_pct": 89.0,
+        "average_interval_width": 247.81
     },
     "data_quality_status": "PASS"
 }

@@ -1,5 +1,5 @@
 """
-Model Training Module — Objective Selection, Walk-Forward CV, Conformal Intervals
+Model Training Module — Statistically Rigorous CV-Based Model Selection & Conformal Intervals
 Restaurant Demand Intelligence & Operations Optimization System
 Author: Sanman Kadam
 """
@@ -35,7 +35,7 @@ def get_models():
 def evaluate_model(y_true, y_pred, name: str = "Model") -> dict:
     """
     Compute comprehensive forecasting metrics:
-    - MAE: Mean Absolute Error (Primary)
+    - MAE: Mean Absolute Error
     - RMSE: Root Mean Squared Error
     - R²: Coefficient of Determination
     - WAPE%: Weighted Absolute Percentage Error = sum(|y - y_hat|) / sum(y) * 100
@@ -70,6 +70,7 @@ def evaluate_model(y_true, y_pred, name: str = "Model") -> dict:
 def walk_forward_validation(df, feature_cols, target_col, model_factory_fn, n_splits=5):
     """
     Walk-forward expanding-window time-series validation.
+    Evaluates models strictly on sequential expanding validation folds.
     Returns overall aggregate metrics, per-fold results, and calibration residuals.
     """
     dates = df["date"].sort_values().unique()
@@ -119,10 +120,25 @@ def walk_forward_validation(df, feature_cols, target_col, model_factory_fn, n_sp
     return overall, fold_results, np.array(calibration_residuals)
 
 
+def select_best_model_from_cv(cv_results_dict):
+    """
+    STRICTLY LEAKAGE-FREE MODEL SELECTION:
+    Receives walk-forward CV aggregate metrics evaluated on Train/Dev data.
+    Selects winning model based on lowest Walk-Forward CV MAE and WAPE.
+    The test set is NEVER used for model selection.
+    """
+    best_name = min(
+        cv_results_dict,
+        key=lambda m: (cv_results_dict[m]["MAE"], cv_results_dict[m]["WAPE%"])
+    )
+    best_cv_mae = cv_results_dict[best_name]["MAE"]
+    return best_name, best_cv_mae
+
+
 def compute_prediction_intervals(calibration_residuals, confidence=0.90):
     """
     Compute residual quantile offsets using out-of-sample calibration residuals.
-    Prevents test-set leakage in uncertainty estimation.
+    Returns lower_offset, upper_offset.
     """
     alpha = 1.0 - confidence
     lower_q = np.quantile(calibration_residuals, alpha / 2.0)
@@ -130,17 +146,25 @@ def compute_prediction_intervals(calibration_residuals, confidence=0.90):
     return float(lower_q), float(upper_q)
 
 
-def select_best_model(model_results_list):
+def evaluate_conformal_coverage(y_true, y_pred, lower_offset, upper_offset):
     """
-    Dynamically select winning model based objectively on lowest MAE and WAPE.
+    Evaluate empirical prediction interval coverage % and average interval width on holdout data.
     """
-    df_res = pd.DataFrame(model_results_list)
-    # Exclude baselines from model selection if ML models exist
-    ml_res = df_res[~df_res["Model"].str.contains("Naive|Baseline", case=False, na=False)]
-    if ml_res.empty:
-        ml_res = df_res
-    best_row = ml_res.sort_values(["MAE", "WAPE%"]).iloc[0]
-    return best_row["Model"], best_row["MAE"]
+    yt = np.array(y_true)
+    yp = np.array(y_pred)
+
+    lower_bounds = yp + lower_offset
+    upper_bounds = yp + upper_offset
+
+    covered = (yt >= lower_bounds) & (yt <= upper_bounds)
+    coverage_pct = float(np.mean(covered) * 100.0)
+    avg_width = float(np.mean(upper_bounds - lower_bounds))
+
+    return {
+        "target_coverage_pct": 90.0,
+        "empirical_coverage_pct": round(coverage_pct, 2),
+        "average_interval_width": round(avg_width, 2)
+    }
 
 
 def forecast_accuracy_by_group(df, y_true_col, y_pred_col, group_col):

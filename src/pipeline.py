@@ -1,5 +1,5 @@
 """
-Master Pipeline — Data Validation, Cleaning, Features, SQL, ML, SHAP, and Operations
+Master Pipeline — Statistically Sound Zero-Leakage Demand Intelligence Architecture
 Restaurant Demand Intelligence & Operations Optimization System
 Author: Sanman Kadam
 """
@@ -38,11 +38,12 @@ from src.models.trainer import (
     evaluate_model,
     walk_forward_validation,
     compute_prediction_intervals,
-    select_best_model,
+    select_best_model_from_cv,
+    evaluate_conformal_coverage,
     forecast_accuracy_by_group,
 )
 from src.operations.staffing import categorize_demand, recommend_staff
-from src.operations.inventory import estimate_aggregate_ingredients, get_recipe_dataframe
+from src.operations.inventory import estimate_ingredients_from_demand, calculate_dynamic_menu_mix, get_recipe_dataframe
 from src.database.manager import DatabaseManager
 
 from xgboost import XGBRegressor
@@ -53,7 +54,7 @@ import shap
 
 def run_pipeline():
     print("======================================================================")
-    print("RESTAURANT DEMAND INTELLIGENCE — FULL PIPELINE EXECUTION")
+    print("RESTAURANT DEMAND INTELLIGENCE — ZERO-LEAKAGE PIPELINE EXECUTION")
     print("======================================================================")
 
     os.makedirs("data/cleaned", exist_ok=True)
@@ -64,8 +65,8 @@ def run_pipeline():
     os.makedirs("reports", exist_ok=True)
     os.makedirs("dashboard/power_bi_data_exports", exist_ok=True)
 
-    # Phase 1: Data Loading & Validation
-    print("\nPhase 1: Data Loading and Validation")
+    # Phase 1: Data Validation
+    print("\nPhase 1: Data Loading and Quality Validation")
     df_raw = pd.read_csv("data/raw/restaurant_sales_data.csv")
     report = validate_raw_data(df_raw)
     print_quality_report(report)
@@ -176,80 +177,92 @@ def run_pipeline():
 
     print(f"7 EDA plots saved to {plot_dir}/")
 
-    # Phase 7: Model Benchmarking
-    print("\nPhase 7: Model Benchmarking (Chronological Split)")
+    # Phase 7: Statistically Sound Train/Dev vs Holdout Test Split
+    print("\nPhase 7: Chronological Train/Dev vs Holdout Test Split")
     feature_cols = get_feature_columns()
     target_col = get_target_column()
 
     df_sorted = df_feat.sort_values("date").reset_index(drop=True)
     split_date = df_sorted["date"].quantile(0.80)
-    train_mask = df_sorted["date"] <= split_date
-    test_mask = df_sorted["date"] > split_date
 
-    X_train = df_sorted.loc[train_mask, feature_cols]
-    y_train = df_sorted.loc[train_mask, target_col]
-    X_test = df_sorted.loc[test_mask, feature_cols]
-    y_test = df_sorted.loc[test_mask, target_col]
+    train_dev_mask = df_sorted["date"] <= split_date
+    final_test_mask = df_sorted["date"] > split_date
 
-    print(f"Training set: {len(X_train)} records | Testing set: {len(X_test)} records")
+    train_dev_df = df_sorted[train_dev_mask].copy()
+    final_test_df = df_sorted[final_test_mask].copy()
 
+    X_train_dev = train_dev_df[feature_cols]
+    y_train_dev = train_dev_df[target_col]
+    X_test = final_test_df[feature_cols]
+    y_test = final_test_df[target_col]
+
+    print(f"Train/Dev dataset: {len(train_dev_df)} records | Final Holdout Test dataset: {len(final_test_df)} records")
+
+    # Phase 8: Strict Walk-Forward Cross-Validation on Train/Dev Data for Model Selection
+    print("\nPhase 8: Walk-Forward Cross-Validation on Train/Dev Data (Model Selection)")
+    models_dict = get_models()
+    cv_results = {}
+    calibration_residuals_dict = {}
+
+    for name in models_dict:
+        overall, folds, cal_res = walk_forward_validation(
+            train_dev_df, feature_cols, target_col,
+            lambda name=name: get_models()[name],
+            n_splits=5,
+        )
+        cv_results[name] = overall
+        calibration_residuals_dict[name] = cal_res
+        print(f"  CV {name}: MAE={overall['MAE']}, R²={overall['R2']}, WAPE={overall['WAPE%']}%, Bias={overall['Bias%']}%")
+
+    # STRICTLY LEAKAGE-FREE MODEL SELECTION ON CV RESULTS
+    best_model_name, best_cv_mae = select_best_model_from_cv(cv_results)
+    print(f"\n🏆 Objective Model Selection Winner: {best_model_name} (Lowest Train/Dev CV MAE: {best_cv_mae})")
+
+    # Phase 9: Model Refitting on Train/Dev & Single Evaluation on Final Holdout Test Set
+    print(f"\nPhase 9: Final Evaluation of Selected Winner ({best_model_name}) on Unseen Holdout Test Set")
+    best_model = get_models()[best_model_name]
+    best_model.fit(X_train_dev, y_train_dev)
+    final_test_preds = best_model.predict(X_test)
+
+    # Evaluate baselines on holdout test set
     all_results = []
-    test_df = df_sorted[test_mask].copy()
-    naive_preds = naive_forecast(test_df)
-    seasonal_preds = seasonal_naive_forecast(test_df)
+    naive_preds = naive_forecast(final_test_df)
+    seasonal_preds = seasonal_naive_forecast(final_test_df)
     all_results.append(evaluate_baseline(y_test, naive_preds, "Naive (Yesterday)"))
     all_results.append(evaluate_baseline(y_test, seasonal_preds, "Seasonal Naive (Last Week)"))
 
-    models = get_models()
+    # Evaluate all models on final test set for comparison
     trained_models = {}
-
-    for name, model in models.items():
-        model.fit(X_train, y_train)
-        preds = model.predict(X_test)
+    for name, m in models_dict.items():
+        m.fit(X_train_dev, y_train_dev)
+        preds = m.predict(X_test)
         metrics = evaluate_model(y_test, preds, name)
         all_results.append(metrics)
-        trained_models[name] = model
-        print(f"{name}: MAE={metrics['MAE']}, R²={metrics['R2']}, WAPE={metrics['WAPE%']}%, Bias={metrics['Bias%']}%")
+        trained_models[name] = m
 
     results_df = pd.DataFrame(all_results)
     results_df.to_csv("reports/model_comparison.csv", index=False)
-    print("\nModel Comparison Table:")
+    print("\nFinal Holdout Test Evaluation Table:")
     print(results_df.to_string(index=False))
 
-    # Phase 8: Objective Model Selection & Walk-Forward CV
-    print("\nPhase 8: Objective Model Selection & Walk-Forward Validation")
-    best_model_name, best_mae = select_best_model(all_results)
-    print(f"Objective Model Selection Winner: {best_model_name} (Lowest Test MAE: {best_mae})")
-    best_model = trained_models[best_model_name]
+    # Phase 10: Empirical Coverage & Calibration Prediction Intervals
+    print("\nPhase 10: Out-of-Sample Calibration Prediction Intervals & Coverage")
+    cal_residuals = calibration_residuals_dict[best_model_name]
+    lower_q, upper_q = compute_prediction_intervals(cal_residuals, confidence=0.90)
+    coverage_metrics = evaluate_conformal_coverage(y_test, final_test_preds, lower_q, upper_q)
 
-    wf_overall, wf_folds, calibration_residuals = walk_forward_validation(
-        df_sorted, feature_cols, target_col,
-        lambda: get_models()[best_model_name],
-        n_splits=5,
-    )
-    print(f"Walk-Forward Aggregate ({best_model_name}): MAE={wf_overall['MAE']}, R²={wf_overall['R2']}, WAPE={wf_overall['WAPE%']}%, Bias={wf_overall['Bias%']}%")
-    wf_df = pd.DataFrame(wf_folds + [wf_overall])
-    wf_df.to_csv("reports/walk_forward_results.csv", index=False)
+    print(f"90% Calibration Prediction Interval: [{lower_q:.1f}, +{upper_q:.1f}]")
+    print(f"Empirical Coverage on Holdout Test Set: {coverage_metrics['empirical_coverage_pct']}% (Target: 90.0%)")
+    print(f"Average Interval Width: {coverage_metrics['average_interval_width']} units")
 
-    # Phase 9: Prediction Intervals (Using Out-of-Sample Calibration Residuals)
-    print("\nPhase 9: Prediction Intervals (90% Confidence from Calibration Residuals)")
-    lower_q, upper_q = compute_prediction_intervals(calibration_residuals, confidence=0.90)
-    print(f"90% Calibration Interval: [{lower_q:.1f}, +{upper_q:.1f}] around point prediction")
-
-    # Phase 10: Forecast Accuracy by Group
-    print("\nPhase 10: Forecast Accuracy by Group")
-    test_eval = df_sorted[test_mask].copy()
-    test_eval["predicted"] = best_model.predict(X_test)
-
-    acc_by_rest = forecast_accuracy_by_group(test_eval, target_col, "predicted", "restaurant_id")
+    # Group accuracy
+    test_eval = final_test_df.copy()
+    test_eval["predicted"] = final_test_preds
     acc_by_meal = forecast_accuracy_by_group(test_eval, target_col, "predicted", "meal_type")
-    acc_by_rest.to_csv("reports/accuracy_by_restaurant.csv", index=False)
     acc_by_meal.to_csv("reports/accuracy_by_meal.csv", index=False)
-    print("Accuracy by Meal Type:")
-    print(acc_by_meal.to_string(index=False))
 
-    # Phase 11: SHAP Explainability (Explaining Selected Best Model)
-    print(f"\nPhase 11: SHAP Explainability (Model: {best_model_name})")
+    # Phase 11: SHAP Explainability on Selected Best Model
+    print(f"\nPhase 11: SHAP Explainability (Explaining Selected Model: {best_model_name})")
     shap_sample = X_test.sample(min(500, len(X_test)), random_state=42)
     shap_values = None
 
@@ -262,9 +275,8 @@ def run_pipeline():
         try:
             explainer = shap.TreeExplainer(trained_models["Random Forest"])
             shap_values = explainer(shap_sample)
-            print("SHAP values computed using Random Forest TreeExplainer fallback")
         except Exception as e2:
-            print(f"SHAP computation note: {e2}")
+            print(f"SHAP note: {e2}")
 
     if shap_values is not None:
         try:
@@ -296,14 +308,13 @@ def run_pipeline():
     plt.savefig(f"{plot_dir}/feature_importance.png", dpi=150)
     plt.close()
 
-    best_preds = best_model.predict(X_test)
     fig, ax = plt.subplots(figsize=(10, 5))
     plot_n = min(200, len(y_test))
     ax.plot(range(plot_n), y_test.values[:plot_n], label="Actual Demand", alpha=0.8)
-    ax.plot(range(plot_n), best_preds[:plot_n], label=f"{best_model_name} Predicted", alpha=0.8)
+    ax.plot(range(plot_n), final_test_preds[:plot_n], label=f"{best_model_name} Predicted", alpha=0.8)
     ax.fill_between(range(plot_n),
-                     best_preds[:plot_n] + lower_q,
-                     best_preds[:plot_n] + upper_q,
+                     final_test_preds[:plot_n] + lower_q,
+                     final_test_preds[:plot_n] + upper_q,
                      alpha=0.2, color="orange", label="90% Calibration Prediction Interval")
     ax.set_title(f"Actual vs Predicted Demand ({best_model_name} with 90% Interval)", fontsize=14, fontweight="bold")
     ax.set_xlabel("Observation Index")
@@ -313,40 +324,47 @@ def run_pipeline():
     plt.savefig(f"{plot_dir}/actual_vs_predicted.png", dpi=150)
     plt.close()
 
-    # Phase 12: Saving Model Artifacts
+    # Phase 12: Model Serialization
     print("\nPhase 12: Saving Model Artifacts")
     joblib.dump(best_model, "models/demand_model.pkl")
     joblib.dump(trained_models["Random Forest"], "models/random_forest_model.pkl")
     joblib.dump(trained_models["Linear Regression"], "models/linear_regression_model.pkl")
     joblib.dump(trained_models["XGBoost"], "models/xgboost_model.pkl")
 
-    best_metrics = [r for r in all_results if r["Model"] == best_model_name][0]
+    best_test_metrics = [r for r in all_results if r["Model"] == best_model_name][0]
+    best_cv_metrics = cv_results[best_model_name]
 
     metadata = {
         "project": "Restaurant Demand Intelligence & Operations Optimization System",
         "author": "Sanman Kadam",
         "model": best_model_name,
-        "selected_by": "Lowest Out-of-Sample MAE / WAPE",
+        "selected_by": "Lowest 5-Fold Walk-Forward CV MAE on Train/Dev Data",
         "training_date": pd.Timestamp.now().strftime("%Y-%m-%d"),
         "features": feature_cols,
         "feature_count": len(feature_cols),
-        "train_rows": len(X_train),
+        "train_rows": len(X_train_dev),
         "test_rows": len(X_test),
         "total_rows": len(df_feat),
         "target_variable": target_col,
         "chronological_split": True,
         "walk_forward_folds": 5,
         "metrics": {r["Model"]: {k: v for k, v in r.items() if k != "Model"} for r in all_results},
-        "walk_forward_metrics": wf_overall,
-        "prediction_interval_90": {"lower_offset": round(lower_q, 2), "upper_offset": round(upper_q, 2)},
+        "walk_forward_cv_metrics": best_cv_metrics,
+        "prediction_interval_90": {
+            "lower_offset": round(lower_q, 2),
+            "upper_offset": round(upper_q, 2),
+            "target_coverage_pct": 90.0,
+            "empirical_coverage_pct": coverage_metrics["empirical_coverage_pct"],
+            "average_interval_width": coverage_metrics["average_interval_width"],
+        },
         "data_quality_status": report["overall_status"],
     }
     with open("models/model_metadata.json", "w") as f:
         json.dump(metadata, f, indent=4)
     print(f"Selected model ({best_model_name}) and metadata saved to models/")
 
-    # Phase 13: Power BI Data Exports (Explicit Out-of-Sample Predictions)
-    print("\nPhase 13: Power BI Data Exports (Marked TRAIN/TEST splits)")
+    # Phase 13: Power BI Data Exports (Single Source of Truth)
+    print("\nPhase 13: Power BI Data Exports (Single Source of Truth)")
     export_dir = "dashboard/power_bi_data_exports"
 
     dim_rest = df_clean[["restaurant_id", "restaurant_type"]].drop_duplicates().sort_values("restaurant_id")
@@ -360,7 +378,6 @@ def run_pipeline():
     all_preds = best_model.predict(df_sorted[feature_cols])
     fact_df["predicted_quantity"] = np.round(all_preds, 1)
 
-    # Forecast error evaluated strictly out-of-sample (TEST set)
     fact_df["forecast_error"] = np.where(
         fact_df["split_type"] == "TEST",
         (fact_df[target_col] - fact_df["predicted_quantity"]).round(1),
@@ -379,18 +396,18 @@ def run_pipeline():
     print(f"Data exported to {export_dir}/")
 
     print("\n======================================================================")
-    print("PIPELINE EXECUTION COMPLETED SUCCESSFULLY")
+    print("ZERO-LEAKAGE PIPELINE EXECUTION COMPLETED SUCCESSFULLY")
     print("======================================================================")
     print(f"Data Quality:           {report['overall_status']}")
-    print(f"Total Records:          {report['rows_processed']:,}")
+    print(f"Total Order Records:    {report['rows_processed']:,}")
     print(f"Calendar Demand Slots:  {len(df_feat):,}")
-    print(f"Selected Best Model:    {best_model_name}")
-    print(f"Best Test MAE:          {best_metrics['MAE']}")
-    print(f"Best Test R²:           {best_metrics['R2']}")
-    print(f"Best Test WAPE:         {best_metrics['WAPE%']}%")
-    print(f"Best Test Bias:         {best_metrics['Bias%']}%")
-    print(f"Walk-Forward MAE:       {wf_overall['MAE']}")
-    print(f"Walk-Forward WAPE:      {wf_overall['WAPE%']}%")
+    print(f"CV Winner Model:        {best_model_name}")
+    print(f"Train/Dev CV MAE:       {best_cv_metrics['MAE']}")
+    print(f"Train/Dev CV WAPE:      {best_cv_metrics['WAPE%']}%")
+    print(f"Final Holdout Test MAE: {best_test_metrics['MAE']}")
+    print(f"Final Holdout Test R²:  {best_test_metrics['R2']}")
+    print(f"Final Holdout Test WAPE:{best_test_metrics['WAPE%']}%")
+    print(f"Empirical 90% Coverage: {coverage_metrics['empirical_coverage_pct']}%")
     print("======================================================================")
 
 

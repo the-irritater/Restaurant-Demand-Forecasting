@@ -17,7 +17,7 @@
 ---
 
 ## Slide 2: End-to-End System Architecture
-- Data Flow: Raw CSV → Validation Quality Gates → Python ETL → Calendar Grid Indexing → SQLite Database → Zero-Leakage Feature Engineering → Model Benchmarking → Objective Model Selection (Random Forest) → Walk-Forward Validation → Out-of-Sample Calibration Intervals → SHAP Interpretability → Staffing & Recipe Engines → Streamlit App & Power BI.
+- Data Flow: Raw CSV → Validation Quality Gates → Python ETL → Calendar Grid Indexing → SQLite Database → Zero-Leakage Feature Engineering → 5-Fold Walk-Forward CV on Train/Dev → CV Model Selection (Random Forest) → Single Evaluation on Holdout Test → Out-of-Sample Calibration Intervals → SHAP Interpretability → Staffing & Dynamic Recipe Engines → Streamlit App & Power BI.
 
 ---
 
@@ -42,22 +42,17 @@
 
 ---
 
-## Slide 6: Model Progression and Objective Selection
-| Model | MAE | WAPE (%) | R² |
-| :--- | :---: | :---: | :---: |
-| Naive Baseline (Yesterday) | 94.54 | 176.10 | -0.9383 |
-| Seasonal Naive (Last Week) | 93.30 | 173.80 | -0.9098 |
-| Linear Regression | 71.89 | 133.92 | -0.0665 |
-| **Random Forest (Selected Winner)** | **52.15** | **97.14** | **0.4789** |
-| XGBoost Regressor | 53.02 | 98.77 | 0.4346 |
-- Objective selection chooses Random Forest for deployment based on lowest out-of-sample MAE and WAPE.
+## Slide 6: Model Progression and CV-Based Selection
+- **5-Fold Walk-Forward CV (Train/Dev Data)**: Linear Regression MAE 53.82 | XGBoost MAE 50.01 | **Random Forest MAE 49.15 (CV Winner)**.
+- Model selection performed strictly on CV results evaluated on Train/Dev data to prevent test-set selection bias.
+- Holdout Test Evaluation: Random Forest MAE 52.15, R² 0.4789, WAPE 97.14%.
 
 ---
 
-## Slide 7: Walk-Forward Validation and Uncertainty Quantification
-- 5-fold expanding-window walk-forward validation confirms model stability (Aggregate MAE: 49.76, WAPE: 96.43%).
-- Out-of-sample calibration prediction interval: `[-74.0, +176.5]`.
-- Staffing and inventory planned with risk-adjusted safety margins derived from calibration bounds.
+## Slide 7: Walk-Forward Validation and Empirical Interval Coverage
+- 5-fold expanding-window walk-forward validation on Train/Dev data confirms model stability.
+- Calibration prediction interval: `[-72.8, +175.0]` derived from out-of-sample CV residuals.
+- Holdout Test Coverage: **89.0% empirical coverage** against 90.0% target.
 
 ---
 
@@ -69,7 +64,7 @@
 
 ## Slide 9: Operations Intelligence (Staffing and Inventory)
 - Staffing Engine: Computes required personnel based on base capacity, demand level adjustments, and a 10% safety buffer.
-- Inventory Intelligence: Maps forecasted demand to recipe requirements using historical menu mix proportions.
+- Inventory Intelligence: Maps forecasted demand to recipe requirements using dynamic historical menu mix proportions.
 - What-If Analysis: Evaluates operational scenarios to compare promotion, weather, and weekend effects.
 
 ---

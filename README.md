@@ -23,14 +23,14 @@ Restaurant management faces significant operational challenges due to demand var
 
 | Business Question | System Output |
 | :--- | :--- |
-| How much demand will each restaurant experience tomorrow? | Objectively selected model demand forecast per slot |
+| How much demand will each restaurant experience tomorrow? | CV-selected model demand forecast per slot |
 | Which meal period will have the highest volume? | Meal-type accuracy breakdown (MAE, WAPE, Bias) |
 | Which factors influence demand most strongly? | SHAP explainability analysis on winning model |
-| How many staff members should be scheduled? | Staffing recommendation engine with safety buffers |
-| How much inventory should be prepared? | Recipe-based ingredient requirements via historical menu mix |
+| How many staff members should be scheduled? | Demand-based staffing recommendation engine |
+| How much inventory should be prepared? | Recipe-based ingredient requirements via dynamic menu mix |
 | Which locations are consistently under or over-performing? | SQL performance classification views |
-| How reliable are the forecasts? | Walk-forward validation and out-of-sample calibration intervals |
-| What is the expected impact of promotional campaigns? | What-If scenario simulation |
+| How reliable are the forecasts? | Walk-forward validation and out-of-sample prediction intervals |
+| What is the expected impact of promotional campaigns? | Scenario-based promotional demand simulation |
 
 ---
 
@@ -55,16 +55,16 @@ SQLite Relational Database (Constraints & Views)
 Zero-Leakage Feature Engineering (Calendar, Lag, Rolling)
       │
       ▼
-Baseline Models → Linear Regression → Random Forest → XGBoost
+Chronological Train/Dev vs Holdout Test Split
       │
       ▼
-Objective Model Selection & 5-Fold Walk-Forward Validation
+Walk-Forward CV on Train/Dev (Model Selection: Random Forest)
       │
       ▼
-Out-of-Sample Conformal/Calibration Prediction Intervals
+Single Evaluation on Holdout Test & Out-of-Sample Calibration Intervals
       │
       ▼
-SHAP Explainability
+SHAP Explainability (Random Forest)
       │
   ┌───┴───┐
   ▼       ▼
@@ -78,33 +78,43 @@ Dashboard (LabelEncoder Synced)
 
 ---
 
-## Model Benchmarking & Objective Selection Results
+## Model Benchmarking & CV Model Selection Results
 
-Evaluated using chronological train-test splits and 5-fold expanding-window walk-forward validation. Naive baselines included to verify predictive gain.
+Models were benchmarked across candidate architectures. Model selection was conducted **strictly on Train/Dev data using 5-fold Walk-Forward Cross-Validation**, leaving the holdout test set completely untouched until final evaluation.
+
+### 5-Fold Walk-Forward CV Results (Train/Dev Data)
+
+| Model | CV MAE | CV R² | CV WAPE (%) | CV Bias (%) |
+| :--- | :---: | :---: | :---: | :---: |
+| Linear Regression | 53.82 | 0.4471 | 105.57 | +4.70 |
+| **Random Forest (Objective Winner)** | **49.15** | **0.5263** | **96.41** | **+8.32** |
+| XGBoost Regressor | 50.01 | 0.5124 | 98.09 | +9.47 |
+
+> **Objective Selection Decision**: Random Forest was objectively selected for deployment based on the lowest Walk-Forward CV MAE (49.15 vs XGBoost 50.01) and superior stability across validation folds.
+
+### Final Holdout Test Evaluation (Evaluated ONCE on Holdout Data)
 
 | Model | MAE | RMSE | R² | WAPE (%) | Bias (%) | MAPE (%) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Naive Baseline (Yesterday) | 94.54 | 222.24 | -0.9383 | 176.10 | -0.13 | 137.13 |
 | Seasonal Naive (Last Week) | 93.30 | 220.60 | -0.9098 | 173.80 | -1.12 | 111.93 |
 | Linear Regression | 71.89 | 164.86 | -0.0665 | 133.92 | -38.61 | 138.32 |
-| **Random Forest (Objective Winner)** | **52.15** | **115.23** | **0.4789** | **97.14** | **8.14** | **121.11** |
-| XGBoost Regressor | 53.02 | 120.03 | 0.4346 | 98.77 | 9.88 | 123.46 |
+| **Random Forest (Selected Model)** | **52.15** | **115.23** | **0.4789** | **97.14** | **+8.14** | **121.11** |
+| XGBoost Regressor | 53.02 | 120.03 | 0.4346 | 98.77 | +9.88 | 123.46 |
 
-**Walk-Forward Validation (Random Forest, 5 Folds)**: Aggregate MAE = 49.76, R² = 0.5129, WAPE = 96.43%, Bias = 7.59%
-
-> **Objective Selection Decision**: Random Forest was automatically selected as the deployment model based on lowest out-of-sample MAE (52.15 vs XGBoost 53.02) and superior walk-forward stability across validation folds.
+**Empirical Interval Coverage (90% Target)**: Empirical Holdout Coverage = **89.0%**, Average Width = **247.81 units** (`[-72.8, +175.0]`).
 
 ---
 
 ## Methodological Improvements & Anti-Leakage Verification
 
-1. **Zero Data Leakage**: Constructed a complete calendar grid indexed by `(restaurant_id, meal_type, date)`. Initial 28-day lag warmup periods are dropped via `dropna()` rather than filled with full-series medians, ensuring no future information enters past training data. Verified by automated pytest unit test `test_zero_data_leakage`.
-2. **Calendar-Aware Lags**: Lags strictly represent $t-1$, $t-7$, $t-14$, and $t-28$ calendar days rather than row-position shifts.
-3. **Objective Model Selection**: Deploys the model with the lowest validation MAE/WAPE dynamically rather than hardcoding.
-4. **Out-of-Sample Prediction Intervals**: Uncertainty bounds `[-74.0, +176.5]` derived from out-of-sample calibration residuals collected across validation folds.
+1. **Strictly Leakage-Free Model Selection**: Model selection is performed strictly on 5-fold Walk-Forward CV evaluated on Train/Dev data. The final test set is touched only once for final metric reporting.
+2. **Zero Temporal Feature Leakage**: Constructed a complete calendar grid indexed by `(restaurant_id, meal_type, date)`. Initial 28-day lag warmup periods are dropped via `dropna()` rather than filled with full-series medians. Verified by automated pytest unit test `test_zero_data_leakage`.
+3. **Calendar-Aware Lags**: Lags strictly represent $t-1$, $t-7$, $t-14$, and $t-28$ calendar days rather than row-position shifts.
+4. **Out-of-Sample Calibration Prediction Intervals**: Uncertainty bounds `[-72.8, +175.0]` derived from out-of-sample calibration residuals collected across validation folds, achieving **89.0% empirical coverage**.
 5. **LabelEncoder Synchronization**: Streamlit application uses saved `label_encoders.pkl` transformer objects, preventing categorical encoding prediction bugs.
-6. **Proportional Menu Mix Inventory**: Recipe engine maps total demand using historical menu proportions rather than equal item division.
-7. **Out-of-Sample Power BI Metrics**: `fact_demand_forecast.csv` explicitly flags `split_type` (`TRAIN` vs `TEST`), evaluating error metrics strictly out-of-sample.
+6. **Dynamic Menu Mix Inventory**: Recipe engine dynamically calculates sales proportion mix from historical orders rather than relying on static global assumptions.
+7. **Single Source of Truth**: All operational, database export, and web application logic calls centralized pipeline modules, eliminating inconsistent code paths.
 
 ---
 

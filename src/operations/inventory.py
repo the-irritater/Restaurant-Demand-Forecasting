@@ -1,5 +1,5 @@
 """
-Recipe-Based Inventory Intelligence & Menu Demand Engine
+Recipe-Based Inventory Intelligence & Dynamic Menu Demand Engine
 Restaurant Demand Intelligence & Operations Optimization System
 Author: Sanman Kadam
 """
@@ -101,25 +101,6 @@ RECIPE_DB = {
 }
 
 
-# Default historical menu item proportion mix (based on actual sales volume distribution)
-HISTORICAL_MENU_MIX = {
-    "Chicken Rice": 0.14,
-    "Nasi Lemak": 0.12,
-    "Laksa": 0.09,
-    "Char Kway Teow": 0.08,
-    "Tandoori Chicken": 0.08,
-    "Spaghetti Carbonara": 0.07,
-    "Roti Canai": 0.07,
-    "Beef Rendang": 0.06,
-    "Chicken Chop": 0.06,
-    "Kaya Toast Set": 0.06,
-    "Mushroom Soup": 0.05,
-    "Teh Tarik": 0.05,
-    "Iced Lemon Tea": 0.04,
-    "Cendol": 0.03,
-}
-
-
 def get_recipe_dataframe() -> pd.DataFrame:
     """Convert RECIPE_DB dict into a flat DataFrame."""
     rows = []
@@ -134,20 +115,52 @@ def get_recipe_dataframe() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def calculate_dynamic_menu_mix(df_orders: pd.DataFrame, restaurant_id: int = None, meal_type: str = None) -> dict:
+    """
+    Calculate dynamic menu item sales proportion mix from historical order data.
+    Allows location- and meal-specific proportion calculation.
+    """
+    df = df_orders.copy()
+    if restaurant_id is not None and "restaurant_id" in df.columns:
+        df_filtered = df[df["restaurant_id"] == restaurant_id]
+        if not df_filtered.empty:
+            df = df_filtered
+
+    if meal_type is not None and "meal_type" in df.columns:
+        df_filtered = df[df["meal_type"] == meal_type]
+        if not df_filtered.empty:
+            df = df_filtered
+
+    if "menu_item_name" not in df.columns or "quantity_sold" not in df.columns:
+        # Fallback to equal proportions if columns missing
+        n_items = len(RECIPE_DB)
+        return {item: 1.0 / n_items for item in RECIPE_DB.keys()}
+
+    item_totals = df.groupby("menu_item_name")["quantity_sold"].sum()
+    total_qty = item_totals.sum()
+
+    if total_qty == 0:
+        n_items = len(RECIPE_DB)
+        return {item: 1.0 / n_items for item in RECIPE_DB.keys()}
+
+    menu_mix = (item_totals / total_qty).to_dict()
+
+    # Ensure all recipe items are in dict
+    for item in RECIPE_DB.keys():
+        if item not in menu_mix:
+            menu_mix[item] = 0.01
+
+    # Re-normalize
+    tot = sum(menu_mix.values())
+    return {k: v / tot for k, v in menu_mix.items()}
+
+
 def calculate_ingredient_requirements(
     menu_item_demand: pd.DataFrame,
     safety_stock_pct: float = 10.0,
     current_stock: dict = None,
 ) -> pd.DataFrame:
-    """
-    Calculate ingredient requirements from menu-item demand predictions.
-    
-    Parameters
-    ----------
-    menu_item_demand : DataFrame [menu_item_name, forecasted_orders]
-    safety_stock_pct : percentage buffer
-    current_stock : dict of {ingredient: current_kg_on_hand}
-    """
+    """Calculate ingredient requirements from predicted menu item demand."""
     if current_stock is None:
         current_stock = {}
 
@@ -176,12 +189,19 @@ def estimate_ingredients_from_demand(
     current_stock: dict = None,
 ) -> pd.DataFrame:
     """
-    Estimate ingredient requirements using realistic historical menu mix proportions.
+    Estimate ingredient requirements using dynamic menu mix proportions.
     """
     if menu_mix is None:
-        menu_mix = HISTORICAL_MENU_MIX
+        # Default mix if not supplied
+        menu_mix = {
+            "Chicken Rice": 0.14, "Nasi Lemak": 0.12, "Laksa": 0.09,
+            "Char Kway Teow": 0.08, "Tandoori Chicken": 0.08,
+            "Spaghetti Carbonara": 0.07, "Roti Canai": 0.07,
+            "Beef Rendang": 0.06, "Chicken Chop": 0.06,
+            "Kaya Toast Set": 0.06, "Mushroom Soup": 0.05,
+            "Teh Tarik": 0.05, "Iced Lemon Tea": 0.04, "Cendol": 0.03
+        }
 
-    # Normalize mix to sum to 1.0
     total_mix = sum(menu_mix.values())
     norm_mix = {k: v / total_mix for k, v in menu_mix.items()}
 
