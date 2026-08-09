@@ -1,7 +1,8 @@
 {
     "project": "Restaurant Demand Intelligence & Operations Optimization System",
     "author": "Sanman Kadam",
-    "model": "XGBoost Regressor",
+    "model": "Random Forest",
+    "selected_by": "Lowest Out-of-Sample MAE / WAPE",
     "training_date": "2026-08-10",
     "features": [
         "restaurant_type_encoded",
@@ -26,54 +27,66 @@
         "Rolling_28"
     ],
     "feature_count": 20,
-    "train_rows": 7168,
-    "test_rows": 1777,
-    "total_rows": 8945,
+    "train_rows": 40800,
+    "test_rows": 10050,
+    "total_rows": 50850,
     "target_variable": "total_quantity",
     "chronological_split": true,
     "walk_forward_folds": 5,
     "metrics": {
         "Naive (Yesterday)": {
-            "MAE": 229.3,
-            "RMSE": 330.1,
-            "R2": -0.5964,
-            "MAPE": 201.42
+            "MAE": 94.54,
+            "RMSE": 222.24,
+            "R2": -0.9383,
+            "WAPE%": 176.1,
+            "Bias%": -0.13,
+            "MAPE%": 137.13
         },
         "Seasonal Naive (Last Week)": {
-            "MAE": 235.17,
-            "RMSE": 333.37,
-            "R2": -0.6283,
-            "MAPE": 155.99
+            "MAE": 93.3,
+            "RMSE": 220.6,
+            "R2": -0.9098,
+            "WAPE%": 173.8,
+            "Bias%": -1.12,
+            "MAPE%": 111.93
         },
         "Linear Regression": {
-            "MAE": 274.21,
-            "RMSE": 764.96,
-            "R2": -7.5732,
-            "MAPE": 197.5
+            "MAE": 71.89,
+            "RMSE": 164.86,
+            "R2": -0.0665,
+            "WAPE%": 133.92,
+            "Bias%": -38.61,
+            "MAPE%": 138.32
         },
         "Random Forest": {
-            "MAE": 150.37,
-            "RMSE": 209.97,
-            "R2": 0.3541,
-            "MAPE": 137.06
+            "MAE": 52.15,
+            "RMSE": 115.23,
+            "R2": 0.4789,
+            "WAPE%": 97.14,
+            "Bias%": 8.14,
+            "MAPE%": 121.11
         },
         "XGBoost": {
-            "MAE": 152.54,
-            "RMSE": 213.38,
-            "R2": 0.3329,
-            "MAPE": 143.1
+            "MAE": 53.02,
+            "RMSE": 120.03,
+            "R2": 0.4346,
+            "WAPE%": 98.77,
+            "Bias%": 9.88,
+            "MAPE%": 123.46
         }
     },
     "walk_forward_metrics": {
         "Model": "Walk-Forward Aggregate",
-        "MAE": 150.16,
-        "RMSE": 205.32,
-        "R2": 0.3293,
-        "MAPE": 129.25
+        "MAE": 49.76,
+        "RMSE": 108.21,
+        "R2": 0.5129,
+        "WAPE%": 96.43,
+        "Bias%": 7.59,
+        "MAPE%": 107.64
     },
     "prediction_interval_90": {
-        "lower_offset": -293.03,
-        "upper_offset": 372.06
+        "lower_offset": -73.97,
+        "upper_offset": 176.49
     },
     "data_quality_status": "PASS"
 }

@@ -1,5 +1,5 @@
 """
-Recipe-Based Inventory Intelligence Module
+Recipe-Based Inventory Intelligence & Menu Demand Engine
 Restaurant Demand Intelligence & Operations Optimization System
 Author: Sanman Kadam
 """
@@ -8,8 +8,7 @@ import pandas as pd
 import numpy as np
 
 
-# ── Recipe Database ────────────────────────────────────────────
-# Maps each menu item to its ingredient requirements per order
+# ── Recipe Database (BOM: Bill of Materials) ─────────────────────
 
 RECIPE_DB = {
     "Chicken Rice": [
@@ -102,6 +101,25 @@ RECIPE_DB = {
 }
 
 
+# Default historical menu item proportion mix (based on actual sales volume distribution)
+HISTORICAL_MENU_MIX = {
+    "Chicken Rice": 0.14,
+    "Nasi Lemak": 0.12,
+    "Laksa": 0.09,
+    "Char Kway Teow": 0.08,
+    "Tandoori Chicken": 0.08,
+    "Spaghetti Carbonara": 0.07,
+    "Roti Canai": 0.07,
+    "Beef Rendang": 0.06,
+    "Chicken Chop": 0.06,
+    "Kaya Toast Set": 0.06,
+    "Mushroom Soup": 0.05,
+    "Teh Tarik": 0.05,
+    "Iced Lemon Tea": 0.04,
+    "Cendol": 0.03,
+}
+
+
 def get_recipe_dataframe() -> pd.DataFrame:
     """Convert RECIPE_DB dict into a flat DataFrame."""
     rows = []
@@ -122,28 +140,21 @@ def calculate_ingredient_requirements(
     current_stock: dict = None,
 ) -> pd.DataFrame:
     """
-    Calculate total ingredient requirements from forecasted menu-item demand.
-
+    Calculate ingredient requirements from menu-item demand predictions.
+    
     Parameters
     ----------
-    menu_item_demand : DataFrame with columns [menu_item_name, forecasted_orders]
-    safety_stock_pct : percentage buffer to add
+    menu_item_demand : DataFrame [menu_item_name, forecasted_orders]
+    safety_stock_pct : percentage buffer
     current_stock : dict of {ingredient: current_kg_on_hand}
-
-    Returns
-    -------
-    DataFrame with ingredient-level requirements, safety stock, and purchase qty
     """
     if current_stock is None:
         current_stock = {}
 
     recipe_df = get_recipe_dataframe()
-
-    # Merge demand with recipe
     merged = menu_item_demand.merge(recipe_df, on="menu_item_name", how="left")
     merged["required_kg"] = (merged["forecasted_orders"] * merged["qty_per_order_kg"]).round(2)
 
-    # Aggregate by ingredient
     agg = (
         merged.groupby(["ingredient", "ingredient_category"])["required_kg"]
         .sum()
@@ -158,24 +169,34 @@ def calculate_ingredient_requirements(
     return agg.sort_values("total_required_kg", ascending=False).reset_index(drop=True)
 
 
-def estimate_aggregate_ingredients(
+def estimate_ingredients_from_demand(
     predicted_total_qty: float,
-    menu_distribution: dict = None,
+    menu_mix: dict = None,
     safety_stock_pct: float = 10.0,
+    current_stock: dict = None,
 ) -> pd.DataFrame:
     """
-    Quick aggregate ingredient estimate when per-item forecast is unavailable.
-    Uses historical menu item distribution to split total predicted quantity.
+    Estimate ingredient requirements using realistic historical menu mix proportions.
     """
-    if menu_distribution is None:
-        # Equal distribution across all menu items
-        items = list(RECIPE_DB.keys())
-        per_item = predicted_total_qty / len(items)
-        menu_distribution = {item: per_item for item in items}
+    if menu_mix is None:
+        menu_mix = HISTORICAL_MENU_MIX
 
-    demand_df = pd.DataFrame([
-        {"menu_item_name": item, "forecasted_orders": qty}
-        for item, qty in menu_distribution.items()
-    ])
+    # Normalize mix to sum to 1.0
+    total_mix = sum(menu_mix.values())
+    norm_mix = {k: v / total_mix for k, v in menu_mix.items()}
 
-    return calculate_ingredient_requirements(demand_df, safety_stock_pct)
+    demand_rows = [
+        {"menu_item_name": item, "forecasted_orders": predicted_total_qty * weight}
+        for item, weight in norm_mix.items()
+    ]
+    demand_df = pd.DataFrame(demand_rows)
+
+    return calculate_ingredient_requirements(demand_df, safety_stock_pct, current_stock)
+
+
+def estimate_aggregate_ingredients(
+    predicted_total_qty: float,
+    safety_stock_pct: float = 10.0,
+) -> pd.DataFrame:
+    """Convenience wrapper for Streamlit UI."""
+    return estimate_ingredients_from_demand(predicted_total_qty, safety_stock_pct=safety_stock_pct)

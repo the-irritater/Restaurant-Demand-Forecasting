@@ -1,5 +1,5 @@
 """
-Model Training Module — ML Models, Walk-Forward Validation, Prediction Intervals
+Model Training Module — Objective Selection, Walk-Forward CV, Conformal Intervals
 Restaurant Demand Intelligence & Operations Optimization System
 Author: Sanman Kadam
 """
@@ -13,7 +13,7 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 
 def get_models():
-    """Return dict of model name → model instance."""
+    """Return dictionary of models for benchmarking."""
     return {
         "Linear Regression": LinearRegression(),
         "Random Forest": RandomForestRegressor(
@@ -33,30 +33,44 @@ def get_models():
 
 
 def evaluate_model(y_true, y_pred, name: str = "Model") -> dict:
-    """Compute MAE, RMSE, R², MAPE for a model."""
-    mae = mean_absolute_error(y_true, y_pred)
-    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
-    r2 = r2_score(y_true, y_pred)
+    """
+    Compute comprehensive forecasting metrics:
+    - MAE: Mean Absolute Error (Primary)
+    - RMSE: Root Mean Squared Error
+    - R²: Coefficient of Determination
+    - WAPE%: Weighted Absolute Percentage Error = sum(|y - y_hat|) / sum(y) * 100
+    - Bias%: Forecast Bias = sum(y_hat - y) / sum(y) * 100
+    - MAPE%: Mean Absolute Percentage Error
+    """
+    y_t = np.array(y_true)
+    y_p = np.array(y_pred)
 
-    nonzero = y_true > 0
-    if nonzero.sum() > 0:
-        mape = (np.abs((y_true[nonzero] - y_pred[nonzero]) / y_true[nonzero]) * 100).mean()
-    else:
-        mape = np.nan
+    mae = mean_absolute_error(y_t, y_p)
+    rmse = np.sqrt(mean_squared_error(y_t, y_p))
+    r2 = r2_score(y_t, y_p)
+
+    total_y = np.sum(y_t)
+    wape = (np.sum(np.abs(y_t - y_p)) / total_y * 100) if total_y > 0 else np.nan
+    bias = (np.sum(y_p - y_t) / total_y * 100) if total_y > 0 else np.nan
+
+    nonzero = y_t > 0
+    mape = (np.mean(np.abs((y_t[nonzero] - y_p[nonzero]) / y_t[nonzero])) * 100) if np.sum(nonzero) > 0 else np.nan
 
     return {
         "Model": name,
-        "MAE": round(mae, 2),
-        "RMSE": round(rmse, 2),
-        "R2": round(r2, 4),
-        "MAPE": round(mape, 2) if pd.notna(mape) else None,
+        "MAE": round(float(mae), 2),
+        "RMSE": round(float(rmse), 2),
+        "R2": round(float(r2), 4),
+        "WAPE%": round(float(wape), 2) if pd.notna(wape) else None,
+        "Bias%": round(float(bias), 2) if pd.notna(bias) else None,
+        "MAPE%": round(float(mape), 2) if pd.notna(mape) else None,
     }
 
 
-def walk_forward_validation(df, feature_cols, target_col, model_class_fn, n_splits=5):
+def walk_forward_validation(df, feature_cols, target_col, model_factory_fn, n_splits=5):
     """
     Walk-forward expanding-window time-series validation.
-    Returns aggregated metrics across folds and per-fold results.
+    Returns overall aggregate metrics, per-fold results, and calibration residuals.
     """
     dates = df["date"].sort_values().unique()
     total = len(dates)
@@ -65,6 +79,7 @@ def walk_forward_validation(df, feature_cols, target_col, model_class_fn, n_spli
     fold_results = []
     all_y_true = []
     all_y_pred = []
+    calibration_residuals = []
 
     for fold in range(n_splits):
         train_end_idx = total - (n_splits - fold) * test_size
@@ -84,9 +99,12 @@ def walk_forward_validation(df, feature_cols, target_col, model_class_fn, n_spli
         if len(X_test) == 0 or len(X_train) == 0:
             continue
 
-        model = model_class_fn()
+        model = model_factory_fn()
         model.fit(X_train, y_train)
         preds = model.predict(X_test)
+
+        residuals = y_test.values - preds
+        calibration_residuals.extend(residuals.tolist())
 
         metrics = evaluate_model(y_test, preds, name=f"Fold {fold + 1}")
         fold_results.append(metrics)
@@ -98,38 +116,45 @@ def walk_forward_validation(df, feature_cols, target_col, model_class_fn, n_spli
         np.array(all_y_true), np.array(all_y_pred), name="Walk-Forward Aggregate"
     )
 
-    return overall, fold_results
+    return overall, fold_results, np.array(calibration_residuals)
 
 
-def compute_prediction_intervals(y_true, y_pred, confidence=0.90):
+def compute_prediction_intervals(calibration_residuals, confidence=0.90):
     """
-    Compute prediction intervals based on residual distribution.
-    Returns lower_bound, upper_bound arrays relative to predictions.
+    Compute residual quantile offsets using out-of-sample calibration residuals.
+    Prevents test-set leakage in uncertainty estimation.
     """
-    residuals = y_true - y_pred
-    alpha = 1 - confidence
-    lower_q = np.quantile(residuals, alpha / 2)
-    upper_q = np.quantile(residuals, 1 - alpha / 2)
-    return lower_q, upper_q
+    alpha = 1.0 - confidence
+    lower_q = np.quantile(calibration_residuals, alpha / 2.0)
+    upper_q = np.quantile(calibration_residuals, 1.0 - alpha / 2.0)
+    return float(lower_q), float(upper_q)
+
+
+def select_best_model(model_results_list):
+    """
+    Dynamically select winning model based objectively on lowest MAE and WAPE.
+    """
+    df_res = pd.DataFrame(model_results_list)
+    # Exclude baselines from model selection if ML models exist
+    ml_res = df_res[~df_res["Model"].str.contains("Naive|Baseline", case=False, na=False)]
+    if ml_res.empty:
+        ml_res = df_res
+    best_row = ml_res.sort_values(["MAE", "WAPE%"]).iloc[0]
+    return best_row["Model"], best_row["MAE"]
 
 
 def forecast_accuracy_by_group(df, y_true_col, y_pred_col, group_col):
-    """Calculate forecast accuracy (100 - MAPE) grouped by a column."""
+    """Calculate forecast MAE, WAPE, and Bias grouped by a column."""
     results = []
     for group_val, grp in df.groupby(group_col):
-        y_t = grp[y_true_col]
-        y_p = grp[y_pred_col]
-        nonzero = y_t > 0
-        if nonzero.sum() > 0:
-            mape = (np.abs((y_t[nonzero] - y_p[nonzero]) / y_t[nonzero]) * 100).mean()
-            accuracy = max(0, 100 - mape)
-        else:
-            mape = np.nan
-            accuracy = np.nan
+        y_t = grp[y_true_col].values
+        y_p = grp[y_pred_col].values
+        metrics = evaluate_model(y_t, y_p, name=str(group_val))
         results.append({
             group_col: group_val,
-            "MAPE": round(mape, 2) if pd.notna(mape) else None,
-            "Forecast_Accuracy_Pct": round(accuracy, 2) if pd.notna(accuracy) else None,
+            "MAE": metrics["MAE"],
+            "WAPE%": metrics["WAPE%"],
+            "Bias%": metrics["Bias%"],
             "Sample_Size": len(grp),
         })
-    return pd.DataFrame(results).sort_values("Forecast_Accuracy_Pct", ascending=False)
+    return pd.DataFrame(results).sort_values("WAPE%", ascending=True)

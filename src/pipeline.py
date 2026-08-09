@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.data.validator import validate_raw_data, save_quality_report, print_quality_report
 from src.data.cleaner import clean_orders, aggregate_demand
 from src.features.engineer import (
+    create_calendar_grid,
     create_datetime_features,
     create_lag_features,
     encode_categoricals,
@@ -37,6 +38,7 @@ from src.models.trainer import (
     evaluate_model,
     walk_forward_validation,
     compute_prediction_intervals,
+    select_best_model,
     forecast_accuracy_by_group,
 )
 from src.operations.staffing import categorize_demand, recommend_staff
@@ -75,19 +77,20 @@ def run_pipeline():
     df_clean.to_csv("data/cleaned/orders_cleaned.csv", index=False)
     print(f"Cleaned orders: {len(df_clean)} records saved to data/cleaned/orders_cleaned.csv")
 
-    # Phase 3: Demand Aggregation
-    print("\nPhase 3: Demand Aggregation")
+    # Phase 3: Demand Aggregation & Full Calendar Grid Construction
+    print("\nPhase 3: Demand Aggregation and Calendar Grid Construction")
     df_demand = aggregate_demand(df_clean)
-    df_demand.to_csv("data/processed/demand_aggregated.csv", index=False)
-    print(f"Aggregated demand slots: {len(df_demand)} saved to data/processed/demand_aggregated.csv")
+    df_grid = create_calendar_grid(df_demand)
+    df_grid.to_csv("data/processed/demand_aggregated.csv", index=False)
+    print(f"Calendar grid demand slots: {len(df_grid)} saved to data/processed/demand_aggregated.csv")
 
-    # Phase 4: Feature Engineering
-    print("\nPhase 4: Feature Engineering")
-    df_feat = create_datetime_features(df_demand)
-    df_feat = create_lag_features(df_feat)
+    # Phase 4: Feature Engineering (Calendar-Aware, Zero-Leakage Dropna)
+    print("\nPhase 4: Feature Engineering (Calendar-Aware, Zero-Leakage)")
+    df_feat = create_datetime_features(df_grid)
+    df_feat = create_lag_features(df_feat, drop_initial_lags=True)
     df_feat, encoders = encode_categoricals(df_feat)
     df_feat.to_csv("data/features/demand_features.csv", index=False)
-    print(f"Feature dataset: {len(df_feat)} rows, {len(df_feat.columns)} columns saved to data/features/demand_features.csv")
+    print(f"Feature dataset (post initial lag period): {len(df_feat)} rows, {len(df_feat.columns)} columns saved to data/features/demand_features.csv")
 
     joblib.dump(encoders, "models/label_encoders.pkl")
 
@@ -173,8 +176,8 @@ def run_pipeline():
 
     print(f"7 EDA plots saved to {plot_dir}/")
 
-    # Phase 7: Model Training
-    print("\nPhase 7: Model Training")
+    # Phase 7: Model Benchmarking
+    print("\nPhase 7: Model Benchmarking (Chronological Split)")
     feature_cols = get_feature_columns()
     target_col = get_target_column()
 
@@ -206,36 +209,37 @@ def run_pipeline():
         metrics = evaluate_model(y_test, preds, name)
         all_results.append(metrics)
         trained_models[name] = model
-        print(f"{name}: MAE={metrics['MAE']}, R²={metrics['R2']}, MAPE={metrics['MAPE']}%")
+        print(f"{name}: MAE={metrics['MAE']}, R²={metrics['R2']}, WAPE={metrics['WAPE%']}%, Bias={metrics['Bias%']}%")
 
     results_df = pd.DataFrame(all_results)
     results_df.to_csv("reports/model_comparison.csv", index=False)
     print("\nModel Comparison Table:")
     print(results_df.to_string(index=False))
 
-    # Phase 8: Walk-Forward Validation
-    print("\nPhase 8: Walk-Forward Validation (XGBoost)")
-    wf_overall, wf_folds = walk_forward_validation(
+    # Phase 8: Objective Model Selection & Walk-Forward CV
+    print("\nPhase 8: Objective Model Selection & Walk-Forward Validation")
+    best_model_name, best_mae = select_best_model(all_results)
+    print(f"Objective Model Selection Winner: {best_model_name} (Lowest Test MAE: {best_mae})")
+    best_model = trained_models[best_model_name]
+
+    wf_overall, wf_folds, calibration_residuals = walk_forward_validation(
         df_sorted, feature_cols, target_col,
-        lambda: XGBRegressor(n_estimators=400, learning_rate=0.03, max_depth=7,
-                             subsample=0.8, colsample_bytree=0.8, random_state=42),
+        lambda: get_models()[best_model_name],
         n_splits=5,
     )
-    print(f"Walk-Forward Aggregate: MAE={wf_overall['MAE']}, R²={wf_overall['R2']}, MAPE={wf_overall['MAPE']}%")
+    print(f"Walk-Forward Aggregate ({best_model_name}): MAE={wf_overall['MAE']}, R²={wf_overall['R2']}, WAPE={wf_overall['WAPE%']}%, Bias={wf_overall['Bias%']}%")
     wf_df = pd.DataFrame(wf_folds + [wf_overall])
     wf_df.to_csv("reports/walk_forward_results.csv", index=False)
 
-    # Phase 9: Prediction Intervals
-    print("\nPhase 9: Prediction Intervals (90% Confidence)")
-    best_model = trained_models["XGBoost"]
-    xgb_preds = best_model.predict(X_test)
-    lower_q, upper_q = compute_prediction_intervals(y_test.values, xgb_preds, confidence=0.90)
-    print(f"90% Interval: [{lower_q:.1f}, +{upper_q:.1f}] around point prediction")
+    # Phase 9: Prediction Intervals (Using Out-of-Sample Calibration Residuals)
+    print("\nPhase 9: Prediction Intervals (90% Confidence from Calibration Residuals)")
+    lower_q, upper_q = compute_prediction_intervals(calibration_residuals, confidence=0.90)
+    print(f"90% Calibration Interval: [{lower_q:.1f}, +{upper_q:.1f}] around point prediction")
 
     # Phase 10: Forecast Accuracy by Group
     print("\nPhase 10: Forecast Accuracy by Group")
     test_eval = df_sorted[test_mask].copy()
-    test_eval["predicted"] = xgb_preds
+    test_eval["predicted"] = best_model.predict(X_test)
 
     acc_by_rest = forecast_accuracy_by_group(test_eval, target_col, "predicted", "restaurant_id")
     acc_by_meal = forecast_accuracy_by_group(test_eval, target_col, "predicted", "meal_type")
@@ -244,17 +248,17 @@ def run_pipeline():
     print("Accuracy by Meal Type:")
     print(acc_by_meal.to_string(index=False))
 
-    # Phase 11: SHAP Explainability
-    print("\nPhase 11: SHAP Explainability")
+    # Phase 11: SHAP Explainability (Explaining Selected Best Model)
+    print(f"\nPhase 11: SHAP Explainability (Model: {best_model_name})")
     shap_sample = X_test.sample(min(500, len(X_test)), random_state=42)
     shap_values = None
 
     try:
         explainer = shap.TreeExplainer(best_model)
         shap_values = explainer(shap_sample)
-        print("SHAP values computed using XGBoost TreeExplainer")
+        print(f"SHAP values computed using {best_model_name} TreeExplainer")
     except Exception as e:
-        print(f"XGBoost TreeExplainer note ({e}), using Random Forest TreeExplainer fallback...")
+        print(f"{best_model_name} TreeExplainer note ({e}), using Random Forest TreeExplainer fallback...")
         try:
             explainer = shap.TreeExplainer(trained_models["Random Forest"])
             shap_values = explainer(shap_sample)
@@ -266,14 +270,14 @@ def run_pipeline():
         try:
             plt.figure(figsize=(10, 6))
             shap.summary_plot(shap_values, shap_sample, show=False)
-            plt.title("SHAP Feature Impact on Demand Prediction")
+            plt.title(f"SHAP Feature Impact ({best_model_name})")
             plt.tight_layout()
             plt.savefig(f"{plot_dir}/shap_summary.png", dpi=150, bbox_inches="tight")
             plt.close()
 
             plt.figure(figsize=(10, 6))
             shap.plots.bar(shap_values, show=False)
-            plt.title("SHAP Mean Feature Importance")
+            plt.title(f"SHAP Feature Importance ({best_model_name})")
             plt.tight_layout()
             plt.savefig(f"{plot_dir}/shap_bar.png", dpi=150, bbox_inches="tight")
             plt.close()
@@ -281,25 +285,27 @@ def run_pipeline():
             print(f"SHAP plotting note: {e_plot}")
 
     fig, ax = plt.subplots(figsize=(10, 6))
-    imp = pd.Series(best_model.feature_importances_, index=feature_cols).sort_values()
+    if hasattr(best_model, "feature_importances_"):
+        imp = pd.Series(best_model.feature_importances_, index=feature_cols).sort_values()
+    else:
+        imp = pd.Series(np.abs(best_model.coef_), index=feature_cols).sort_values()
     imp.plot(kind="barh", color="#e74c3c", ax=ax)
-    ax.set_title("XGBoost Feature Importances", fontsize=14, fontweight="bold")
+    ax.set_title(f"{best_model_name} Feature Importances", fontsize=14, fontweight="bold")
     ax.set_xlabel("Importance Score")
     plt.tight_layout()
     plt.savefig(f"{plot_dir}/feature_importance.png", dpi=150)
     plt.close()
 
-    print(f"Feature importance plots saved to {plot_dir}/")
-
+    best_preds = best_model.predict(X_test)
     fig, ax = plt.subplots(figsize=(10, 5))
     plot_n = min(200, len(y_test))
     ax.plot(range(plot_n), y_test.values[:plot_n], label="Actual Demand", alpha=0.8)
-    ax.plot(range(plot_n), xgb_preds[:plot_n], label="XGBoost Predicted", alpha=0.8)
+    ax.plot(range(plot_n), best_preds[:plot_n], label=f"{best_model_name} Predicted", alpha=0.8)
     ax.fill_between(range(plot_n),
-                     xgb_preds[:plot_n] + lower_q,
-                     xgb_preds[:plot_n] + upper_q,
-                     alpha=0.2, color="orange", label="90% Prediction Interval")
-    ax.set_title("Actual vs Predicted Demand (with 90% Interval)", fontsize=14, fontweight="bold")
+                     best_preds[:plot_n] + lower_q,
+                     best_preds[:plot_n] + upper_q,
+                     alpha=0.2, color="orange", label="90% Calibration Prediction Interval")
+    ax.set_title(f"Actual vs Predicted Demand ({best_model_name} with 90% Interval)", fontsize=14, fontweight="bold")
     ax.set_xlabel("Observation Index")
     ax.set_ylabel("Total Quantity")
     ax.legend()
@@ -312,11 +318,15 @@ def run_pipeline():
     joblib.dump(best_model, "models/demand_model.pkl")
     joblib.dump(trained_models["Random Forest"], "models/random_forest_model.pkl")
     joblib.dump(trained_models["Linear Regression"], "models/linear_regression_model.pkl")
+    joblib.dump(trained_models["XGBoost"], "models/xgboost_model.pkl")
+
+    best_metrics = [r for r in all_results if r["Model"] == best_model_name][0]
 
     metadata = {
         "project": "Restaurant Demand Intelligence & Operations Optimization System",
         "author": "Sanman Kadam",
-        "model": "XGBoost Regressor",
+        "model": best_model_name,
+        "selected_by": "Lowest Out-of-Sample MAE / WAPE",
         "training_date": pd.Timestamp.now().strftime("%Y-%m-%d"),
         "features": feature_cols,
         "feature_count": len(feature_cols),
@@ -333,10 +343,10 @@ def run_pipeline():
     }
     with open("models/model_metadata.json", "w") as f:
         json.dump(metadata, f, indent=4)
-    print("Models and metadata saved to models/")
+    print(f"Selected model ({best_model_name}) and metadata saved to models/")
 
-    # Phase 13: Power BI Data Exports
-    print("\nPhase 13: Power BI Data Exports")
+    # Phase 13: Power BI Data Exports (Explicit Out-of-Sample Predictions)
+    print("\nPhase 13: Power BI Data Exports (Marked TRAIN/TEST splits)")
     export_dir = "dashboard/power_bi_data_exports"
 
     dim_rest = df_clean[["restaurant_id", "restaurant_type"]].drop_duplicates().sort_values("restaurant_id")
@@ -346,9 +356,16 @@ def run_pipeline():
     dim_menu.to_csv(f"{export_dir}/dim_menu_items.csv", index=False)
 
     fact_df = df_sorted.copy()
+    fact_df["split_type"] = np.where(fact_df["date"] <= split_date, "TRAIN", "TEST")
     all_preds = best_model.predict(df_sorted[feature_cols])
     fact_df["predicted_quantity"] = np.round(all_preds, 1)
-    fact_df["forecast_error"] = (fact_df[target_col] - fact_df["predicted_quantity"]).round(1)
+
+    # Forecast error evaluated strictly out-of-sample (TEST set)
+    fact_df["forecast_error"] = np.where(
+        fact_df["split_type"] == "TEST",
+        (fact_df[target_col] - fact_df["predicted_quantity"]).round(1),
+        np.nan
+    )
     fact_df["demand_level"] = fact_df["predicted_quantity"].apply(categorize_demand)
     fact_df["recommended_staff"] = fact_df["predicted_quantity"].apply(
         lambda x: recommend_staff(x)["recommended_staff"]
@@ -364,16 +381,16 @@ def run_pipeline():
     print("\n======================================================================")
     print("PIPELINE EXECUTION COMPLETED SUCCESSFULLY")
     print("======================================================================")
-    print(f"Data Quality: {report['overall_status']}")
-    print(f"Total Records: {report['rows_processed']:,}")
-    print(f"Aggregate Demand Slots: {len(df_demand):,}")
-    print(f"Feature Columns: {len(feature_cols)}")
-    best_r = [r for r in all_results if r["Model"] == "XGBoost"][0]
-    print(f"XGBoost MAE: {best_r['MAE']}")
-    print(f"XGBoost R²: {best_r['R2']}")
-    print(f"XGBoost MAPE: {best_r['MAPE']}%")
-    print(f"Walk-Forward MAE: {wf_overall['MAE']}")
-    print(f"Walk-Forward R²: {wf_overall['R2']}")
+    print(f"Data Quality:           {report['overall_status']}")
+    print(f"Total Records:          {report['rows_processed']:,}")
+    print(f"Calendar Demand Slots:  {len(df_feat):,}")
+    print(f"Selected Best Model:    {best_model_name}")
+    print(f"Best Test MAE:          {best_metrics['MAE']}")
+    print(f"Best Test R²:           {best_metrics['R2']}")
+    print(f"Best Test WAPE:         {best_metrics['WAPE%']}%")
+    print(f"Best Test Bias:         {best_metrics['Bias%']}%")
+    print(f"Walk-Forward MAE:       {wf_overall['MAE']}")
+    print(f"Walk-Forward WAPE:      {wf_overall['WAPE%']}%")
     print("======================================================================")
 
 

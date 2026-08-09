@@ -73,13 +73,17 @@ class DatabaseManager:
         # Daily demand fact
         demand_db = df_demand.copy()
         demand_db["date"] = pd.to_datetime(demand_db["date"]).dt.strftime("%Y-%m-%d")
+        demand_db["avg_price"] = demand_db["avg_price"].fillna(0.0)
+        demand_db["total_revenue"] = demand_db["total_revenue"].fillna(0.0)
+        demand_db["total_quantity"] = demand_db["total_quantity"].fillna(0).astype(int)
+        demand_db["total_orders"] = demand_db["total_orders"].fillna(0).astype(int)
+
         cols_to_insert = [
             "date", "restaurant_id", "restaurant_type", "meal_type",
             "total_orders", "total_quantity", "total_revenue", "avg_price",
             "has_promotion", "special_event", "weather_condition",
         ]
         existing = [c for c in cols_to_insert if c in demand_db.columns]
-        # Add datetime features if present
         for c in ["day_of_week", "is_weekend", "month", "year"]:
             if c in demand_db.columns:
                 existing.append(c)

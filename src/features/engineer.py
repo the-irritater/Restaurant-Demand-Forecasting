@@ -1,5 +1,5 @@
 """
-Feature Engineering Module — Time-Series Lag, Rolling, and Calendar Features
+Feature Engineering Module — Calendar Grid & Leakage-Free Time-Series Features
 Restaurant Demand Intelligence & Operations Optimization System
 Author: Sanman Kadam
 """
@@ -9,8 +9,58 @@ import numpy as np
 from sklearn.preprocessing import LabelEncoder
 
 
+def create_calendar_grid(df_demand: pd.DataFrame) -> pd.DataFrame:
+    """
+    Construct a complete calendar grid for every (restaurant_id, meal_type, date) combination.
+    Guarantees that shift(1) corresponds strictly to t-1 calendar day.
+    """
+    df = df_demand.copy()
+    df["date"] = pd.to_datetime(df["date"])
+
+    min_date = df["date"].min()
+    max_date = df["date"].max()
+
+    restaurants = df[["restaurant_id", "restaurant_type"]].drop_duplicates()
+    meal_types = df["meal_type"].unique()
+    all_dates = pd.date_range(min_date, max_date, freq="D")
+
+    # Build full grid
+    grid_list = []
+    for _, rest_row in restaurants.iterrows():
+        rid = rest_row["restaurant_id"]
+        rtype = rest_row["restaurant_type"]
+        for meal in meal_types:
+            grid_list.append(pd.DataFrame({
+                "date": all_dates,
+                "restaurant_id": rid,
+                "restaurant_type": rtype,
+                "meal_type": meal,
+            }))
+
+    grid = pd.concat(grid_list, ignore_index=True)
+
+    # Merge actual demand data onto full calendar grid
+    merged = grid.merge(
+        df,
+        on=["date", "restaurant_id", "restaurant_type", "meal_type"],
+        how="left"
+    )
+
+    # Fill unobserved dates with zero demand
+    merged["total_quantity"] = merged["total_quantity"].fillna(0)
+    merged["total_orders"] = merged["total_orders"].fillna(0)
+    merged["total_revenue"] = merged["total_revenue"].fillna(0.0)
+    merged["avg_price"] = merged["avg_price"].fillna(0.0)
+    merged["has_promotion"] = merged["has_promotion"].fillna(0).astype(int)
+    merged["special_event"] = merged["special_event"].fillna(0).astype(int)
+    merged["weather_condition"] = merged["weather_condition"].fillna("Sunny")
+
+    merged = merged.sort_values(["restaurant_id", "meal_type", "date"]).reset_index(drop=True)
+    return merged
+
+
 def create_datetime_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Extract comprehensive calendar features from the date column."""
+    """Extract calendar features from date column."""
     out = df.copy()
     out["day_of_week"] = out["date"].dt.dayofweek
     out["day_of_month"] = out["date"].dt.day
@@ -28,41 +78,47 @@ def create_lag_features(
     df: pd.DataFrame,
     target: str = "total_quantity",
     group_cols: list = None,
+    drop_initial_lags: bool = True,
 ) -> pd.DataFrame:
-    """Create lag and rolling features per group with proper shift to avoid leakage."""
+    """
+    Create calendar-aware lag and rolling features.
+    
+    Zero Leakage Guarantee:
+    - shift(1) is applied first for rolling calculations.
+    - NaNs resulting from initial lag periods (e.g. first 28 days) are NOT imputed with
+      future or full-series medians. They are either dropped or filtered out.
+    """
     if group_cols is None:
         group_cols = ["restaurant_id", "meal_type"]
 
     out = df.copy()
 
-    # Lag features — each uses shift() so only past data is referenced
+    # Create lag features
     for lag in [1, 7, 14, 28]:
         col_name = f"Lag_{lag}"
         out[col_name] = out.groupby(group_cols)[target].shift(lag)
 
-    # Rolling features — shift(1) first, then rolling mean
+    # Create rolling features (shift first, then rolling window)
     for window in [7, 14, 28]:
         col_name = f"Rolling_{window}"
         out[col_name] = out.groupby(group_cols)[target].transform(
-            lambda x: x.shift(1).rolling(window, min_periods=1).mean()
+            lambda x: x.shift(1).rolling(window, min_periods=window).mean()
         )
 
-    # Fill NaN in lag/rolling columns with group median, then global median
     lag_roll_cols = [
         "Lag_1", "Lag_7", "Lag_14", "Lag_28",
         "Rolling_7", "Rolling_14", "Rolling_28",
     ]
-    for col in lag_roll_cols:
-        out[col] = out.groupby(group_cols)[col].transform(
-            lambda x: x.fillna(x.median() if pd.notna(x.median()) else 0)
-        )
-        out[col] = out[col].fillna(out[target].median())
+
+    if drop_initial_lags:
+        # Drop rows where lag features are missing (initial 28 days per series)
+        out = out.dropna(subset=lag_roll_cols).reset_index(drop=True)
 
     return out
 
 
 def encode_categoricals(df: pd.DataFrame):
-    """Label-encode categorical columns and return encoders for inverse transform."""
+    """Label-encode categorical columns and return encoder objects."""
     out = df.copy()
     encoders = {}
 
@@ -79,7 +135,7 @@ def encode_categoricals(df: pd.DataFrame):
 
 
 def get_feature_columns():
-    """Return the list of feature columns used for ML training."""
+    """Return feature column names used for training."""
     return [
         "restaurant_type_encoded",
         "meal_type_encoded",

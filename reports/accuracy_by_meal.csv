@@ -1,4 +1,4 @@
-meal_type,MAPE,Forecast_Accuracy_Pct,Sample_Size
-Breakfast,37.26,62.74,489
-Dinner,184.46,0.0,675
-Lunch,186.46,0.0,613
+meal_type,MAE,WAPE%,Bias%,Sample_Size
+Breakfast,59.87,86.46,0.25,3350
+Lunch,46.52,98.89,9.97,3350
+Dinner,50.06,111.84,18.42,3350

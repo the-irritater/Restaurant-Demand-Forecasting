@@ -1,5 +1,5 @@
 -- ============================================================
--- Analytical Views — Restaurant Demand Intelligence
+-- Analytical Views: Restaurant Demand Intelligence System
 -- Author: Sanman Kadam
 -- ============================================================
 
@@ -27,7 +27,7 @@ FROM daily_demand d
 JOIN restaurants r ON d.restaurant_id = r.restaurant_id
 GROUP BY d.date, d.restaurant_id;
 
--- 2. Meal Type & Context Demand View
+-- 2. Meal Type Demand View
 CREATE VIEW vw_mealtype_demand AS
 SELECT
     d.meal_type,
@@ -41,7 +41,7 @@ SELECT
 FROM daily_demand d
 GROUP BY d.meal_type, d.weather_condition, d.has_promotion, d.is_weekend;
 
--- 3. Staffing Requirements View
+-- 3. Staffing Requirements View (Aligned with Staffing Engine Logic)
 CREATE VIEW vw_staffing_requirements AS
 SELECT
     d.demand_id,
@@ -50,21 +50,20 @@ SELECT
     d.meal_type,
     d.total_quantity AS expected_demand,
     CASE
-        WHEN d.total_quantity < 200  THEN 'LOW'
-        WHEN d.total_quantity < 400  THEN 'MEDIUM'
-        WHEN d.total_quantity < 700  THEN 'HIGH'
+        WHEN d.total_quantity < 200 THEN 'LOW'
+        WHEN d.total_quantity < 400 THEN 'MEDIUM'
+        WHEN d.total_quantity < 700 THEN 'HIGH'
         ELSE 'VERY HIGH'
     END AS demand_level,
-    CAST(CEIL(d.total_quantity / 50.0) AS INTEGER)     AS base_staff,
+    CAST(CEIL(d.total_quantity / 50.0) AS INTEGER) AS base_staff,
     CAST(CEIL(d.total_quantity / 50.0) AS INTEGER) +
         CASE
-            WHEN d.total_quantity < 200  THEN 0
-            WHEN d.total_quantity < 400  THEN 1
-            WHEN d.total_quantity < 700  THEN 2
+            WHEN d.total_quantity < 200 THEN 0
+            WHEN d.total_quantity < 400 THEN 1
+            WHEN d.total_quantity < 700 THEN 2
             ELSE 3
         END +
-        CAST(CEIL(CEIL(d.total_quantity / 50.0) * 0.10) AS INTEGER) AS recommended_staff,
-    ROUND(d.total_quantity * 1.25, 2)                  AS estimated_ingredient_kg
+        CAST(CEIL(CEIL(d.total_quantity / 50.0) * 0.10) AS INTEGER) AS recommended_staff
 FROM daily_demand d;
 
 -- 4. Restaurant Performance Classification View
@@ -73,9 +72,9 @@ WITH metrics AS (
     SELECT
         restaurant_id,
         restaurant_type,
-        ROUND(AVG(total_quantity), 2)  AS avg_daily_demand,
+        ROUND(AVG(total_quantity), 2) AS avg_daily_demand,
         ROUND(SUM(total_revenue), 2)  AS total_revenue,
-        COUNT(demand_id)              AS total_slots
+        COUNT(demand_id)               AS total_slots
     FROM daily_demand
     GROUP BY restaurant_id, restaurant_type
 ),

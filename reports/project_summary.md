@@ -5,58 +5,36 @@
 | **Project Title** | Restaurant Demand Intelligence & Operations Optimization System |
 | **Author** | **Sanman Kadam** |
 | **Target Role** | Data Analyst / Data Scientist / Business Intelligence Analyst |
-| **Core Architecture** | Data Validation → ETL → SQL DB → Feature Engineering → XGBoost → SHAP → Operations |
+| **Selected Deployment Model** | **Random Forest Regressor** (Objective Winner: MAE 52.15, R² 0.4789, WAPE 97.14%) |
 
 ## Executive Summary
 
 The Restaurant Demand Intelligence & Operations Optimization System addresses operational inefficiencies in multi-location restaurant management caused by demand volatility. By moving beyond simple sales forecasting, the system predicts aggregate demand volume per location and meal shift, then converts predictions into actionable recommendations for staffing schedules and recipe-based ingredient procurement requirements.
 
-## Technical Architecture
+## Methodological Highlights
 
-| Component | Implementation Details |
-| :--- | :--- |
-| **Data Validation** | Quality gates checking duplicates, nulls, price thresholds, and row counts |
-| **Data Pipeline** | Python (Pandas, NumPy, SQLAlchemy) structured across raw, cleaned, processed, and feature layers |
-| **Database** | SQLite schema (`database/restaurant_demand.db`) with 4 tables, 4 views, and 10 analytical SQL queries |
-| **Feature Engineering** | 20 features including calendar attributes, historical lags (1, 7, 14, 28 days), and rolling averages (7, 14, 28 days) |
-| **Model Progression** | Naive baselines → Linear Regression → Random Forest → XGBoost Regressor |
-| **Validation** | 5-fold expanding-window walk-forward validation and 90% prediction intervals |
-| **Explainability** | SHAP TreeExplainer feature importance and directional summary analysis |
-| **Decision Engines** | Staffing recommendation engine (with demand-level adjustments and safety buffers) and recipe-based ingredient procurement mapping |
-| **Application Layer** | Streamlit interactive web application with 7 modules including What-If scenario analysis |
-| **BI Integration** | Power BI specification guide and clean data exports |
+- **Complete Calendar Grid Indexing**: Full calendar grid per `(restaurant_id, meal_type, date)` ensuring `shift(1)` strictly equals $t-1$ calendar day.
+- **Zero Temporal Leakage**: Dropped initial unobserved lag warmup periods (`dropna()`) without full-series median imputation. Verified by unit test `test_zero_data_leakage`.
+- **Objective Model Selection**: Automated selection of the top-performing model based on out-of-sample MAE and WAPE.
+- **WAPE & Bias Evaluation**: Evaluated using Weighted Absolute Percentage Error (WAPE) and Forecast Bias alongside MAE, RMSE, and R².
+- **Calibration Prediction Intervals**: 90% uncertainty bounds `[-74.0, +176.5]` computed from walk-forward validation residuals.
+- **LabelEncoder Synchronization**: Saved transformer objects prevent categorical encoding mismatch bugs in production UI.
 
-## Model Performance Benchmarks
+## Model Benchmarking Results
 
-| Model | MAE | RMSE | R² | MAPE (%) |
-| :--- | :---: | :---: | :---: | :---: |
-| Naive Baseline (Yesterday) | 229.30 | 330.10 | -0.5964 | 201.42 |
-| Seasonal Naive (Last Week) | 235.17 | 333.37 | -0.6283 | 155.99 |
-| Linear Regression | 274.21 | 764.96 | -7.5732 | 197.50 |
-| Random Forest | 150.37 | 209.97 | 0.3541 | 137.06 |
-| XGBoost Regressor | 152.54 | 213.38 | 0.3329 | 143.10 |
+| Model | MAE | RMSE | R² | WAPE (%) | Bias (%) | MAPE (%) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Naive Baseline (Yesterday) | 94.54 | 222.24 | -0.9383 | 176.10 | -0.13 | 137.13 |
+| Seasonal Naive (Last Week) | 93.30 | 220.60 | -0.9098 | 173.80 | -1.12 | 111.93 |
+| Linear Regression | 71.89 | 164.86 | -0.0665 | 133.92 | -38.61 | 138.32 |
+| **Random Forest (Selected Winner)** | **52.15** | **115.23** | **0.4789** | **97.14** | **8.14** | **121.11** |
+| XGBoost Regressor | 53.02 | 120.03 | 0.4346 | 98.77 | 9.88 | 123.46 |
 
-**Walk-Forward Validation (XGBoost, 5 Folds)**: Aggregate MAE = 150.16, R² = 0.3293
+**Walk-Forward Validation (Random Forest, 5 Folds)**: Aggregate MAE = 49.76, R² = 0.5129, WAPE = 96.43%, Bias = 7.59%
 
-## Operational Decision Support Logic
+## Quantified System Metrics
 
-### 1. Demand Categorization
-- **LOW**: < 200 units
-- **MEDIUM**: 200 - 400 units
-- **HIGH**: 400 - 700 units
-- **VERY HIGH**: >= 700 units
-
-### 2. Staffing Formula
-Base Staffing = ceil(Predicted Demand / Staff Capacity)
-Total Staff = Base Staffing + Demand Level Bonus + Safety Buffer (10%)
-
-### 3. Inventory Procurement Formula
-Required Purchase Quantity = Required Recipe Inventory + Safety Stock (10%) - Current Stock
-
-## Quantified Business Impact
-
-- Processed 10,000 order transactions across 50 restaurant locations.
-- Engineered 20 features with strict control against temporal data leakage.
-- Demonstrated predictive value of ML models over naive baselines.
-- Quantified promotion uplift and weather impacts via What-If scenario simulations.
-- Implemented 23 passing unit tests and automated GitHub Actions CI validation.
+- Processed 10,000 order transactions across 50 restaurant locations into 50,850 calendar demand slots.
+- Engineered 20 leakage-free features with explicit verification against temporal data leakage.
+- Demonstrated predictive superior performance of Random Forest over naive baselines and linear regression.
+- Implemented 24 passing unit tests and automated GitHub Actions CI validation.

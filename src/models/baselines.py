@@ -10,17 +10,17 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 
 def naive_forecast(df: pd.DataFrame, target: str = "total_quantity") -> pd.Series:
-    """Naive baseline: tomorrow's demand = yesterday's demand (Lag_1)."""
+    """Naive baseline: demand = yesterday's demand (Lag_1)."""
     return df["Lag_1"].copy()
 
 
-def seasonal_naive_forecast(df: pd.DataFrame, target: str = "total_quantity") -> pd.Series:
-    """Seasonal naive baseline: demand = same meal/day last week (Lag_7)."""
+def seasonal_naive_forecast(df: pd.DataFrame, target: str = "target") -> pd.Series:
+    """Seasonal naive baseline: demand = same day last week (Lag_7)."""
     return df["Lag_7"].copy()
 
 
 def evaluate_baseline(y_true, y_pred, name: str = "Baseline") -> dict:
-    """Evaluate a baseline model and return metrics dict."""
+    """Compute MAE, RMSE, R², WAPE, and Forecast Bias for a baseline model."""
     mask = y_pred.notna() & y_true.notna()
     y_t = y_true[mask]
     y_p = y_pred[mask]
@@ -29,17 +29,23 @@ def evaluate_baseline(y_true, y_pred, name: str = "Baseline") -> dict:
     rmse = np.sqrt(mean_squared_error(y_t, y_p))
     r2 = r2_score(y_t, y_p)
 
-    # MAPE — guard against division by zero
-    nonzero_mask = y_t > 0
-    if nonzero_mask.sum() > 0:
-        mape = (np.abs((y_t[nonzero_mask] - y_p[nonzero_mask]) / y_t[nonzero_mask]) * 100).mean()
-    else:
-        mape = np.nan
+    # WAPE = sum(|y - y_hat|) / sum(y) * 100
+    total_y = y_t.sum()
+    wape = (np.abs(y_t - y_p).sum() / total_y * 100) if total_y > 0 else np.nan
+
+    # Forecast Bias = sum(y_hat - y) / sum(y) * 100
+    bias = ((y_p - y_t).sum() / total_y * 100) if total_y > 0 else np.nan
+
+    # MAPE
+    nonzero = y_t > 0
+    mape = (np.abs((y_t[nonzero] - y_p[nonzero]) / y_t[nonzero]) * 100).mean() if nonzero.sum() > 0 else np.nan
 
     return {
         "Model": name,
         "MAE": round(mae, 2),
         "RMSE": round(rmse, 2),
         "R2": round(r2, 4),
-        "MAPE": round(mape, 2) if pd.notna(mape) else None,
+        "WAPE%": round(wape, 2) if pd.notna(wape) else None,
+        "Bias%": round(bias, 2) if pd.notna(bias) else None,
+        "MAPE%": round(mape, 2) if pd.notna(mape) else None,
     }

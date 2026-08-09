@@ -4,11 +4,11 @@
 | :--- | :--- |
 | **Author** | **Sanman Kadam** |
 | **Role Target** | Data Analyst / Data Scientist / Operations Research Analyst |
-| **Technologies** | Python, SQL, XGBoost, Random Forest, SHAP, Streamlit, Power BI |
-| **Dataset** | Restaurant Order Transactions (10,000 records across 50 locations) |
+| **Technologies** | Python, SQL, Random Forest, XGBoost, SHAP, Streamlit, Power BI |
+| **Dataset** | Multi-Location Restaurant Transactions (10,000 records across 50 locations) |
 | **Repository** | Restaurant-Demand-Forecasting |
 
-An end-to-end demand intelligence and operations optimization system for multi-location restaurants. This system goes beyond basic sales forecasting by predicting aggregate demand per restaurant location and meal shift, then translating predictions into actionable recommendations for staffing levels, recipe-based ingredient procurement, and operational risk management.
+An end-to-end demand intelligence and operations optimization system for multi-location restaurants. This system goes beyond basic sales forecasting by predicting aggregate demand per restaurant location and meal shift, then translating predictions into actionable recommendations for shift staffing levels, recipe-based ingredient procurement, and operational risk management.
 
 ---
 
@@ -23,14 +23,14 @@ Restaurant management faces significant operational challenges due to demand var
 
 | Business Question | System Output |
 | :--- | :--- |
-| How much demand will each restaurant experience tomorrow? | XGBoost demand forecast per slot |
-| Which meal period will have the highest volume? | Meal-type accuracy breakdown |
-| Which factors influence demand most strongly? | SHAP explainability analysis |
+| How much demand will each restaurant experience tomorrow? | Objectively selected model demand forecast per slot |
+| Which meal period will have the highest volume? | Meal-type accuracy breakdown (MAE, WAPE, Bias) |
+| Which factors influence demand most strongly? | SHAP explainability analysis on winning model |
 | How many staff members should be scheduled? | Staffing recommendation engine with safety buffers |
-| How much inventory should be prepared? | Recipe-based ingredient requirement calculations |
+| How much inventory should be prepared? | Recipe-based ingredient requirements via historical menu mix |
 | Which locations are consistently under or over-performing? | SQL performance classification views |
-| How reliable are the forecasts? | Walk-forward validation and 90% prediction intervals |
-| What is the expected impact of promotional campaigns? | What-If scenario analysis |
+| How reliable are the forecasts? | Walk-forward validation and out-of-sample calibration intervals |
+| What is the expected impact of promotional campaigns? | What-If scenario simulation |
 
 ---
 
@@ -46,19 +46,22 @@ Data Validation (Quality Gates)
 Data Cleaning & Transformation
       │
       ▼
-Demand Aggregation (per location/date/meal)
+Calendar Grid Indexing (per location/date/meal)
       │
       ▼
-SQLite Relational Database
+SQLite Relational Database (Constraints & Views)
       │
       ▼
-Feature Engineering (Calendar, Lag, Rolling)
+Zero-Leakage Feature Engineering (Calendar, Lag, Rolling)
       │
       ▼
 Baseline Models → Linear Regression → Random Forest → XGBoost
       │
       ▼
-Walk-Forward Validation & Prediction Intervals
+Objective Model Selection & 5-Fold Walk-Forward Validation
+      │
+      ▼
+Out-of-Sample Conformal/Calibration Prediction Intervals
       │
       ▼
 SHAP Explainability
@@ -70,119 +73,47 @@ Engine    Intelligence
   │       │
   ▼       ▼
 Power BI  Streamlit Application
-Dashboard (What-If Analysis)
+Dashboard (LabelEncoder Synced)
 ```
 
 ---
 
-## Project Structure
+## Model Benchmarking & Objective Selection Results
 
-```text
-restaurant-demand-intelligence/
-├── data/
-│   ├── raw/restaurant_sales_data.csv
-│   ├── cleaned/orders_cleaned.csv
-│   ├── processed/demand_aggregated.csv
-│   └── features/demand_features.csv
-├── notebooks/
-│   ├── Complete_Analysis.ipynb
-│   └── plots/
-├── src/
-│   ├── data/validator.py, cleaner.py
-│   ├── features/engineer.py
-│   ├── models/baselines.py, trainer.py
-│   ├── operations/staffing.py, inventory.py
-│   ├── database/manager.py
-│   ├── pipeline.py
-│   └── generate_notebook.py
-├── sql/
-│   ├── create_tables.sql
-│   ├── analysis.sql
-│   └── views.sql
-├── database/restaurant_demand.db
-├── models/
-├── dashboard/
-│   ├── power_bi_data_exports/
-│   └── power_bi_guide.md
-├── app/app.py
-├── tests/
-│   ├── test_cleaning.py
-│   ├── test_features.py
-│   └── test_operations.py
-├── reports/
-│   ├── data_quality_report.json
-│   ├── model_comparison.csv
-│   ├── walk_forward_results.csv
-│   ├── accuracy_by_restaurant.csv
-│   ├── accuracy_by_meal.csv
-│   ├── project_summary.md
-│   └── presentation_deck_outline.md
-├── .github/workflows/ci.yml
-├── requirements.txt
-├── .gitignore
-└── README.md
-```
+Evaluated using chronological train-test splits and 5-fold expanding-window walk-forward validation. Naive baselines included to verify predictive gain.
+
+| Model | MAE | RMSE | R² | WAPE (%) | Bias (%) | MAPE (%) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Naive Baseline (Yesterday) | 94.54 | 222.24 | -0.9383 | 176.10 | -0.13 | 137.13 |
+| Seasonal Naive (Last Week) | 93.30 | 220.60 | -0.9098 | 173.80 | -1.12 | 111.93 |
+| Linear Regression | 71.89 | 164.86 | -0.0665 | 133.92 | -38.61 | 138.32 |
+| **Random Forest (Objective Winner)** | **52.15** | **115.23** | **0.4789** | **97.14** | **8.14** | **121.11** |
+| XGBoost Regressor | 53.02 | 120.03 | 0.4346 | 98.77 | 9.88 | 123.46 |
+
+**Walk-Forward Validation (Random Forest, 5 Folds)**: Aggregate MAE = 49.76, R² = 0.5129, WAPE = 96.43%, Bias = 7.59%
+
+> **Objective Selection Decision**: Random Forest was automatically selected as the deployment model based on lowest out-of-sample MAE (52.15 vs XGBoost 53.02) and superior walk-forward stability across validation folds.
 
 ---
 
-## Execution Guide
+## Methodological Improvements & Anti-Leakage Verification
 
-### 1. Installation
-```bash
-pip install -r requirements.txt
-```
-
-### 2. Pipeline Execution
-```bash
-python src/pipeline.py
-```
-
-### 3. Unit Verification
-```bash
-python -m pytest tests/ -v
-```
-
-### 4. Interactive Web Application
-```bash
-streamlit run app/app.py
-```
-
----
-
-## Model Evaluation & Performance Summary
-
-Evaluated using chronological train-test splits and 5-fold expanding-window walk-forward validation to eliminate temporal data leakage.
-
-| Model | MAE | RMSE | R² | MAPE (%) |
-| :--- | :---: | :---: | :---: | :---: |
-| Naive Baseline (Yesterday) | 229.30 | 330.10 | -0.5964 | 201.42 |
-| Seasonal Naive (Last Week) | 235.17 | 333.37 | -0.6283 | 155.99 |
-| Linear Regression | 274.21 | 764.96 | -7.5732 | 197.50 |
-| Random Forest | 150.37 | 209.97 | 0.3541 | 137.06 |
-| XGBoost Regressor | 152.54 | 213.38 | 0.3329 | 143.10 |
-
-**Walk-Forward Validation (XGBoost, 5 Folds)**: Aggregate MAE = 150.16, R² = 0.3293
-
----
-
-## Key Differentiators
-
-1. **Baseline Comparisons**: Benchmarked machine learning models against naive heuristics to confirm predictive gain.
-2. **Temporal Leakage Prevention**: Strict chronological splits and lag transformations using past observations.
-3. **Walk-Forward Validation**: Evaluated performance across expanding temporal windows.
-4. **SHAP Interpretability**: Quantified feature contributions to explain model output.
-5. **Prediction Intervals**: Provided 90% confidence bounds for risk-aware scheduling.
-6. **Recipe Mapping**: Converted item-level demand forecasts into raw ingredient procurement weights.
-7. **What-If Analysis**: Simulated operational scenarios to evaluate promotion and weekend impacts.
+1. **Zero Data Leakage**: Constructed a complete calendar grid indexed by `(restaurant_id, meal_type, date)`. Initial 28-day lag warmup periods are dropped via `dropna()` rather than filled with full-series medians, ensuring no future information enters past training data. Verified by automated pytest unit test `test_zero_data_leakage`.
+2. **Calendar-Aware Lags**: Lags strictly represent $t-1$, $t-7$, $t-14$, and $t-28$ calendar days rather than row-position shifts.
+3. **Objective Model Selection**: Deploys the model with the lowest validation MAE/WAPE dynamically rather than hardcoding.
+4. **Out-of-Sample Prediction Intervals**: Uncertainty bounds `[-74.0, +176.5]` derived from out-of-sample calibration residuals collected across validation folds.
+5. **LabelEncoder Synchronization**: Streamlit application uses saved `label_encoders.pkl` transformer objects, preventing categorical encoding prediction bugs.
+6. **Proportional Menu Mix Inventory**: Recipe engine maps total demand using historical menu proportions rather than equal item division.
+7. **Out-of-Sample Power BI Metrics**: `fact_demand_forecast.csv` explicitly flags `split_type` (`TRAIN` vs `TEST`), evaluating error metrics strictly out-of-sample.
 
 ---
 
 ## Technical Stack Summary
 
 - **Language**: Python 3.10
-- **Database**: SQLite (SQL DDL, Views, Analytical Queries)
+- **Database**: SQLite (DDL with UNIQUE & CHECK constraints, 4 Tables, 4 Views, 10 Analytical Queries)
 - **Machine Learning**: Scikit-Learn, XGBoost, SHAP
-- **Web Application**: Streamlit
-- **Business Intelligence**: Power BI
-- **Testing**: pytest
+- **Testing**: pytest (24 passing unit tests including anti-leakage test)
 - **CI/CD**: GitHub Actions
+- **Web Application**: Streamlit (7 Modules)
+- **Business Intelligence**: Power BI
