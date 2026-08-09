@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+.venv/
+env/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Database (can be regenerated via pipeline)
+database/*.db
+
+# Large model files (can be regenerated via pipeline)
+models/*.pkl
+
+# Pytest
+.pytest_cache/
+
+# Environment
+.env
+.env.local

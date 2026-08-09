@@ -1,0 +1,60 @@
+{
+    "rows_processed": 10000,
+    "columns_count": 13,
+    "column_names": [
+        "date",
+        "restaurant_id",
+        "restaurant_type",
+        "menu_item_name",
+        "meal_type",
+        "key_ingredients_tags",
+        "typical_ingredient_cost",
+        "observed_market_price",
+        "actual_selling_price",
+        "quantity_sold",
+        "has_promotion",
+        "special_event",
+        "weather_condition"
+    ],
+    "duplicate_rows": 0,
+    "total_missing_values": 0,
+    "missing_by_column": {
+        "date": 0,
+        "restaurant_id": 0,
+        "restaurant_type": 0,
+        "menu_item_name": 0,
+        "meal_type": 0,
+        "key_ingredients_tags": 0,
+        "typical_ingredient_cost": 0,
+        "observed_market_price": 0,
+        "actual_selling_price": 0,
+        "quantity_sold": 0,
+        "has_promotion": 0,
+        "special_event": 0,
+        "weather_condition": 0
+    },
+    "negative_quantities": 0,
+    "zero_quantities": 502,
+    "negative_prices": 0,
+    "invalid_dates": 0,
+    "unique_restaurants": 50,
+    "unique_menu_items": 14,
+    "unique_meal_types": [
+        "Lunch",
+        "Dinner",
+        "Breakfast"
+    ],
+    "unique_weather": [
+        "Sunny",
+        "Rainy",
+        "Cloudy"
+    ],
+    "quality_gates": {
+        "no_duplicates": "PASS",
+        "no_missing_critical": "PASS",
+        "no_negative_qty": "PASS",
+        "no_negative_price": "PASS",
+        "sufficient_rows": "PASS"
+    },
+    "overall_status": "PASS"
+}

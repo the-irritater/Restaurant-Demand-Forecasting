@@ -1,0 +1,60 @@
+menu_item_name,ingredient,qty_per_order_kg,ingredient_category
+Chicken Rice,Rice,0.25,Grains
+Chicken Rice,Chicken,0.2,Protein
+Chicken Rice,Ginger & Garlic,0.02,Spices
+Chicken Rice,Chili Sauce,0.02,Condiments
+Nasi Lemak,Rice,0.25,Grains
+Nasi Lemak,Coconut Milk,0.1,Dairy & Oils
+Nasi Lemak,Anchovies,0.05,Protein
+Nasi Lemak,Eggs,0.06,Protein
+Nasi Lemak,Peanuts,0.03,Dry Goods
+Nasi Lemak,Sambal,0.03,Condiments
+Tandoori Chicken,Chicken,0.3,Protein
+Tandoori Chicken,Yogurt,0.05,Dairy & Oils
+Tandoori Chicken,Tandoori Masala,0.03,Spices
+Tandoori Chicken,Ginger & Garlic,0.02,Spices
+Laksa,Rice Noodles,0.2,Grains
+Laksa,Prawns,0.12,Protein
+Laksa,Coconut Milk,0.1,Dairy & Oils
+Laksa,Fish Broth,0.15,Protein
+Laksa,Spices,0.03,Spices
+Spaghetti Carbonara,Pasta,0.2,Grains
+Spaghetti Carbonara,Eggs,0.06,Protein
+Spaghetti Carbonara,Cheese,0.05,Dairy & Oils
+Spaghetti Carbonara,Beef Bacon,0.08,Protein
+Spaghetti Carbonara,Black Pepper,0.01,Spices
+Beef Rendang,Beef,0.25,Protein
+Beef Rendang,Coconut Milk,0.15,Dairy & Oils
+Beef Rendang,Spices,0.04,Spices
+Beef Rendang,Lemongrass,0.02,Herbs
+Roti Canai,Flour,0.15,Grains
+Roti Canai,Ghee,0.03,Dairy & Oils
+Roti Canai,Eggs,0.06,Protein
+Roti Canai,Curry,0.05,Condiments
+Char Kway Teow,Rice Noodles,0.2,Grains
+Char Kway Teow,Prawns,0.1,Protein
+Char Kway Teow,Bean Sprouts,0.05,Vegetables
+Char Kway Teow,Soy Sauce,0.02,Condiments
+Char Kway Teow,Eggs,0.06,Protein
+Chicken Chop,Chicken,0.25,Protein
+Chicken Chop,Fries (Potato),0.12,Vegetables
+Chicken Chop,Black Pepper Sauce,0.03,Condiments
+Chicken Chop,Coleslaw,0.05,Vegetables
+Mushroom Soup,Mushrooms,0.15,Vegetables
+Mushroom Soup,Cream,0.1,Dairy & Oils
+Mushroom Soup,Butter,0.02,Dairy & Oils
+Mushroom Soup,Flour,0.02,Grains
+Cendol,Rice Flour Jelly,0.1,Grains
+Cendol,Coconut Milk,0.1,Dairy & Oils
+Cendol,Palm Sugar,0.05,Dry Goods
+Cendol,Red Beans,0.03,Dry Goods
+Kaya Toast Set,Bread,0.1,Grains
+Kaya Toast Set,Kaya,0.03,Condiments
+Kaya Toast Set,Butter,0.02,Dairy & Oils
+Kaya Toast Set,Eggs,0.06,Protein
+Teh Tarik,Tea Leaves,0.01,Dry Goods
+Teh Tarik,Condensed Milk,0.03,Dairy & Oils
+Teh Tarik,Evaporated Milk,0.02,Dairy & Oils
+Iced Lemon Tea,Tea Leaves,0.01,Dry Goods
+Iced Lemon Tea,Lemon,0.02,Vegetables
+Iced Lemon Tea,Sugar,0.02,Dry Goods

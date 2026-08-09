@@ -1,0 +1,181 @@
+"""
+Recipe-Based Inventory Intelligence Module
+Restaurant Demand Intelligence & Operations Optimization System
+Author: Sanman Kadam
+"""
+
+import pandas as pd
+import numpy as np
+
+
+# ── Recipe Database ────────────────────────────────────────────
+# Maps each menu item to its ingredient requirements per order
+
+RECIPE_DB = {
+    "Chicken Rice": [
+        {"ingredient": "Rice", "qty_kg": 0.25, "category": "Grains"},
+        {"ingredient": "Chicken", "qty_kg": 0.20, "category": "Protein"},
+        {"ingredient": "Ginger & Garlic", "qty_kg": 0.02, "category": "Spices"},
+        {"ingredient": "Chili Sauce", "qty_kg": 0.02, "category": "Condiments"},
+    ],
+    "Nasi Lemak": [
+        {"ingredient": "Rice", "qty_kg": 0.25, "category": "Grains"},
+        {"ingredient": "Coconut Milk", "qty_kg": 0.10, "category": "Dairy & Oils"},
+        {"ingredient": "Anchovies", "qty_kg": 0.05, "category": "Protein"},
+        {"ingredient": "Eggs", "qty_kg": 0.06, "category": "Protein"},
+        {"ingredient": "Peanuts", "qty_kg": 0.03, "category": "Dry Goods"},
+        {"ingredient": "Sambal", "qty_kg": 0.03, "category": "Condiments"},
+    ],
+    "Tandoori Chicken": [
+        {"ingredient": "Chicken", "qty_kg": 0.30, "category": "Protein"},
+        {"ingredient": "Yogurt", "qty_kg": 0.05, "category": "Dairy & Oils"},
+        {"ingredient": "Tandoori Masala", "qty_kg": 0.03, "category": "Spices"},
+        {"ingredient": "Ginger & Garlic", "qty_kg": 0.02, "category": "Spices"},
+    ],
+    "Laksa": [
+        {"ingredient": "Rice Noodles", "qty_kg": 0.20, "category": "Grains"},
+        {"ingredient": "Prawns", "qty_kg": 0.12, "category": "Protein"},
+        {"ingredient": "Coconut Milk", "qty_kg": 0.10, "category": "Dairy & Oils"},
+        {"ingredient": "Fish Broth", "qty_kg": 0.15, "category": "Protein"},
+        {"ingredient": "Spices", "qty_kg": 0.03, "category": "Spices"},
+    ],
+    "Spaghetti Carbonara": [
+        {"ingredient": "Pasta", "qty_kg": 0.20, "category": "Grains"},
+        {"ingredient": "Eggs", "qty_kg": 0.06, "category": "Protein"},
+        {"ingredient": "Cheese", "qty_kg": 0.05, "category": "Dairy & Oils"},
+        {"ingredient": "Beef Bacon", "qty_kg": 0.08, "category": "Protein"},
+        {"ingredient": "Black Pepper", "qty_kg": 0.01, "category": "Spices"},
+    ],
+    "Beef Rendang": [
+        {"ingredient": "Beef", "qty_kg": 0.25, "category": "Protein"},
+        {"ingredient": "Coconut Milk", "qty_kg": 0.15, "category": "Dairy & Oils"},
+        {"ingredient": "Spices", "qty_kg": 0.04, "category": "Spices"},
+        {"ingredient": "Lemongrass", "qty_kg": 0.02, "category": "Herbs"},
+    ],
+    "Roti Canai": [
+        {"ingredient": "Flour", "qty_kg": 0.15, "category": "Grains"},
+        {"ingredient": "Ghee", "qty_kg": 0.03, "category": "Dairy & Oils"},
+        {"ingredient": "Eggs", "qty_kg": 0.06, "category": "Protein"},
+        {"ingredient": "Curry", "qty_kg": 0.05, "category": "Condiments"},
+    ],
+    "Char Kway Teow": [
+        {"ingredient": "Rice Noodles", "qty_kg": 0.20, "category": "Grains"},
+        {"ingredient": "Prawns", "qty_kg": 0.10, "category": "Protein"},
+        {"ingredient": "Bean Sprouts", "qty_kg": 0.05, "category": "Vegetables"},
+        {"ingredient": "Soy Sauce", "qty_kg": 0.02, "category": "Condiments"},
+        {"ingredient": "Eggs", "qty_kg": 0.06, "category": "Protein"},
+    ],
+    "Chicken Chop": [
+        {"ingredient": "Chicken", "qty_kg": 0.25, "category": "Protein"},
+        {"ingredient": "Fries (Potato)", "qty_kg": 0.12, "category": "Vegetables"},
+        {"ingredient": "Black Pepper Sauce", "qty_kg": 0.03, "category": "Condiments"},
+        {"ingredient": "Coleslaw", "qty_kg": 0.05, "category": "Vegetables"},
+    ],
+    "Mushroom Soup": [
+        {"ingredient": "Mushrooms", "qty_kg": 0.15, "category": "Vegetables"},
+        {"ingredient": "Cream", "qty_kg": 0.10, "category": "Dairy & Oils"},
+        {"ingredient": "Butter", "qty_kg": 0.02, "category": "Dairy & Oils"},
+        {"ingredient": "Flour", "qty_kg": 0.02, "category": "Grains"},
+    ],
+    "Cendol": [
+        {"ingredient": "Rice Flour Jelly", "qty_kg": 0.10, "category": "Grains"},
+        {"ingredient": "Coconut Milk", "qty_kg": 0.10, "category": "Dairy & Oils"},
+        {"ingredient": "Palm Sugar", "qty_kg": 0.05, "category": "Dry Goods"},
+        {"ingredient": "Red Beans", "qty_kg": 0.03, "category": "Dry Goods"},
+    ],
+    "Kaya Toast Set": [
+        {"ingredient": "Bread", "qty_kg": 0.10, "category": "Grains"},
+        {"ingredient": "Kaya", "qty_kg": 0.03, "category": "Condiments"},
+        {"ingredient": "Butter", "qty_kg": 0.02, "category": "Dairy & Oils"},
+        {"ingredient": "Eggs", "qty_kg": 0.06, "category": "Protein"},
+    ],
+    "Teh Tarik": [
+        {"ingredient": "Tea Leaves", "qty_kg": 0.01, "category": "Dry Goods"},
+        {"ingredient": "Condensed Milk", "qty_kg": 0.03, "category": "Dairy & Oils"},
+        {"ingredient": "Evaporated Milk", "qty_kg": 0.02, "category": "Dairy & Oils"},
+    ],
+    "Iced Lemon Tea": [
+        {"ingredient": "Tea Leaves", "qty_kg": 0.01, "category": "Dry Goods"},
+        {"ingredient": "Lemon", "qty_kg": 0.02, "category": "Vegetables"},
+        {"ingredient": "Sugar", "qty_kg": 0.02, "category": "Dry Goods"},
+    ],
+}
+
+
+def get_recipe_dataframe() -> pd.DataFrame:
+    """Convert RECIPE_DB dict into a flat DataFrame."""
+    rows = []
+    for item, ingredients in RECIPE_DB.items():
+        for ing in ingredients:
+            rows.append({
+                "menu_item_name": item,
+                "ingredient": ing["ingredient"],
+                "qty_per_order_kg": ing["qty_kg"],
+                "ingredient_category": ing["category"],
+            })
+    return pd.DataFrame(rows)
+
+
+def calculate_ingredient_requirements(
+    menu_item_demand: pd.DataFrame,
+    safety_stock_pct: float = 10.0,
+    current_stock: dict = None,
+) -> pd.DataFrame:
+    """
+    Calculate total ingredient requirements from forecasted menu-item demand.
+
+    Parameters
+    ----------
+    menu_item_demand : DataFrame with columns [menu_item_name, forecasted_orders]
+    safety_stock_pct : percentage buffer to add
+    current_stock : dict of {ingredient: current_kg_on_hand}
+
+    Returns
+    -------
+    DataFrame with ingredient-level requirements, safety stock, and purchase qty
+    """
+    if current_stock is None:
+        current_stock = {}
+
+    recipe_df = get_recipe_dataframe()
+
+    # Merge demand with recipe
+    merged = menu_item_demand.merge(recipe_df, on="menu_item_name", how="left")
+    merged["required_kg"] = (merged["forecasted_orders"] * merged["qty_per_order_kg"]).round(2)
+
+    # Aggregate by ingredient
+    agg = (
+        merged.groupby(["ingredient", "ingredient_category"])["required_kg"]
+        .sum()
+        .reset_index()
+    )
+
+    agg["safety_stock_kg"] = (agg["required_kg"] * safety_stock_pct / 100).round(2)
+    agg["total_required_kg"] = (agg["required_kg"] + agg["safety_stock_kg"]).round(2)
+    agg["current_stock_kg"] = agg["ingredient"].map(current_stock).fillna(0).round(2)
+    agg["purchase_qty_kg"] = np.maximum(0, agg["total_required_kg"] - agg["current_stock_kg"]).round(2)
+
+    return agg.sort_values("total_required_kg", ascending=False).reset_index(drop=True)
+
+
+def estimate_aggregate_ingredients(
+    predicted_total_qty: float,
+    menu_distribution: dict = None,
+    safety_stock_pct: float = 10.0,
+) -> pd.DataFrame:
+    """
+    Quick aggregate ingredient estimate when per-item forecast is unavailable.
+    Uses historical menu item distribution to split total predicted quantity.
+    """
+    if menu_distribution is None:
+        # Equal distribution across all menu items
+        items = list(RECIPE_DB.keys())
+        per_item = predicted_total_qty / len(items)
+        menu_distribution = {item: per_item for item in items}
+
+    demand_df = pd.DataFrame([
+        {"menu_item_name": item, "forecasted_orders": qty}
+        for item, qty in menu_distribution.items()
+    ])
+
+    return calculate_ingredient_requirements(demand_df, safety_stock_pct)

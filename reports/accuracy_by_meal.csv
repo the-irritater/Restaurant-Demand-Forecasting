@@ -1,0 +1,4 @@
+meal_type,MAPE,Forecast_Accuracy_Pct,Sample_Size
+Breakfast,37.26,62.74,489
+Dinner,184.46,0.0,675
+Lunch,186.46,0.0,613

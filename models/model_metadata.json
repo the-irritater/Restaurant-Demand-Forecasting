@@ -1,0 +1,79 @@
+{
+    "project": "Restaurant Demand Intelligence & Operations Optimization System",
+    "author": "Sanman Kadam",
+    "model": "XGBoost Regressor",
+    "training_date": "2026-08-10",
+    "features": [
+        "restaurant_type_encoded",
+        "meal_type_encoded",
+        "weather_encoded",
+        "has_promotion",
+        "special_event",
+        "day_of_week",
+        "day_of_month",
+        "week_of_year",
+        "month",
+        "quarter",
+        "is_weekend",
+        "is_month_start",
+        "is_month_end",
+        "Lag_1",
+        "Lag_7",
+        "Lag_14",
+        "Lag_28",
+        "Rolling_7",
+        "Rolling_14",
+        "Rolling_28"
+    ],
+    "feature_count": 20,
+    "train_rows": 7168,
+    "test_rows": 1777,
+    "total_rows": 8945,
+    "target_variable": "total_quantity",
+    "chronological_split": true,
+    "walk_forward_folds": 5,
+    "metrics": {
+        "Naive (Yesterday)": {
+            "MAE": 229.3,
+            "RMSE": 330.1,
+            "R2": -0.5964,
+            "MAPE": 201.42
+        },
+        "Seasonal Naive (Last Week)": {
+            "MAE": 235.17,
+            "RMSE": 333.37,
+            "R2": -0.6283,
+            "MAPE": 155.99
+        },
+        "Linear Regression": {
+            "MAE": 274.21,
+            "RMSE": 764.96,
+            "R2": -7.5732,
+            "MAPE": 197.5
+        },
+        "Random Forest": {
+            "MAE": 150.37,
+            "RMSE": 209.97,
+            "R2": 0.3541,
+            "MAPE": 137.06
+        },
+        "XGBoost": {
+            "MAE": 152.54,
+            "RMSE": 213.38,
+            "R2": 0.3329,
+            "MAPE": 143.1
+        }
+    },
+    "walk_forward_metrics": {
+        "Model": "Walk-Forward Aggregate",
+        "MAE": 150.16,
+        "RMSE": 205.32,
+        "R2": 0.3293,
+        "MAPE": 129.25
+    },
+    "prediction_interval_90": {
+        "lower_offset": -293.03,
+        "upper_offset": 372.06
+    },
+    "data_quality_status": "PASS"
+}

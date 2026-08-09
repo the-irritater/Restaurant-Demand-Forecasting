@@ -1,0 +1,6 @@
+Model,MAE,RMSE,R2,MAPE
+Naive (Yesterday),229.3,330.1,-0.5964,201.42
+Seasonal Naive (Last Week),235.17,333.37,-0.6283,155.99
+Linear Regression,274.21,764.96,-7.5732,197.5
+Random Forest,150.37,209.97,0.3541,137.06
+XGBoost,152.54,213.38,0.3329,143.1
